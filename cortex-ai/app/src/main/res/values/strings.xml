@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CORTEX</string>
+    <string name="a11y_desc">Позволяет CORTEX нажимать элементы, вводить текст, листать экран и читать его содержимое по вашей команде.</string>
+</resources>

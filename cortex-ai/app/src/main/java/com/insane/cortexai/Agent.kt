@@ -1,0 +1,166 @@
+package com.insane.cortexai
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Цикл «модель → инструменты → результат», максимум ~80 шагов. */
+object Agent {
+    private fun p(type: String, desc: String): JSONObject = JSONObject().put("type", type).put("description", desc)
+
+    private fun fn(name: String, desc: String, props: JSONObject = JSONObject(), req: List<String> = emptyList()): JSONObject {
+        val params = JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(req))
+        return JSONObject().put("type", "function")
+            .put("function", JSONObject().put("name", name).put("description", desc).put("parameters", params))
+    }
+
+    private val tools: JSONArray by lazy {
+        val t = JSONArray()
+        t.put(fn("open_app", "Открыть приложение по названию", JSONObject().put("name", p("string", "Название приложения")), listOf("name")))
+        t.put(fn("search_apps", "Найти установленные приложения по названию", JSONObject().put("query", p("string", "Часть названия")), listOf("query")))
+        t.put(fn("open_web", "Открыть ссылку в браузере", JSONObject().put("url", p("string", "URL")), listOf("url")))
+        t.put(fn("open_quick_settings", "Открыть шторку быстрых настроек"))
+        t.put(fn("press_key", "Системная кнопка", JSONObject().put("key", p("string", "home | back | recents | notifications | quick_settings | screenshot")), listOf("key")))
+        t.put(fn("tap_element", "Нажать элемент на экране по подписи", JSONObject().put("label", p("string", "Текст или описание элемента")), listOf("label")))
+        t.put(fn("type_text", "Ввести текст в поле ввода", JSONObject()
+            .put("text", p("string", "Текст"))
+            .put("field", p("string", "Название поля (необязательно)"))
+            .put("replace", p("boolean", "Заменить уже введённый текст")), listOf("text")))
+        t.put(fn("scroll_screen", "Прокрутить экран", JSONObject().put("direction", p("string", "up | down | left | right")), listOf("direction")))
+        t.put(fn("set_switch", "Включить/выключить переключатель на текущем экране настроек", JSONObject()
+            .put("label", p("string", "Подпись переключателя (необязательно)"))
+            .put("on", p("boolean", "Включить?")), listOf("on")))
+        t.put(fn("set_brightness", "Яркость экрана", JSONObject().put("percent", p("integer", "0-100")), listOf("percent")))
+        t.put(fn("set_media_volume", "Громкость мультимедиа", JSONObject().put("percent", p("integer", "0-100")), listOf("percent")))
+        t.put(fn("set_refresh_rate", "Частота экрана", JSONObject().put("hz", p("integer", "60, 90, 120")), listOf("hz")))
+        t.put(fn("read_device", "Состояние телефона", JSONObject().put("what", p("string", "battery | storage | memory | network | system | time | all"))))
+        t.put(fn("read_location", "Текущее местоположение"))
+        t.put(fn("read_clipboard", "Содержимое буфера обмена"))
+        t.put(fn("read_media", "Последние фото/видео/аудио на телефоне", JSONObject()
+            .put("kind", p("string", "images | video | audio"))
+            .put("limit", p("integer", "Сколько записей"))))
+        t.put(fn("file_search", "Найти файл по имени", JSONObject().put("query", p("string", "Часть имени")), listOf("query")))
+        t.put(fn("media_search", "Найти и включить музыку в плеере", JSONObject().put("query", p("string", "Трек, исполнитель, альбом")), listOf("query")))
+        t.put(fn("camera_photo", "Открыть камеру для фото", JSONObject().put("selfie", p("boolean", "Фронтальная камера"))))
+        t.put(fn("camera_video", "Открыть видеокамеру"))
+        t.put(fn("lock_screen", "Заблокировать телефон"))
+        t.put(fn("notification_reply", "Ответить на уведомление мессенджера", JSONObject()
+            .put("from", p("string", "Имя отправителя"))
+            .put("text", p("string", "Текст ответа")), listOf("from", "text")))
+        t.put(fn("read_screen", "Прочитать текст текущего экрана"))
+        t
+    }
+
+    private fun label(name: String, a: JSONObject): String = when (name) {
+        "open_app" -> "Открываю " + a.optString("name")
+        "tap_element" -> "Нажимаю «" + a.optString("label") + "»"
+        "type_text" -> "Ввожу текст"
+        "read_screen" -> "Читаю экран"
+        "scroll_screen" -> "Листаю"
+        "set_switch" -> "Переключаю"
+        else -> "Выполняю: $name"
+    }
+
+    private fun afterUi(r: String): String {
+        Thread.sleep(700)
+        val s = if (A11y.on()) A11y.screen(1200) else ""
+        return r + (if (s.isNotBlank()) "\nЭкран:\n$s" else "")
+    }
+
+    private fun exec(name: String, a: JSONObject): String {
+        return try {
+            when (name) {
+                "open_app" -> Act.openApp(a.optString("name"))
+                "search_apps" -> Act.searchApps(a.optString("query")).joinToString(", ").ifBlank { "Ничего не найдено" }
+                "open_web" -> Act.openUrl(a.optString("url"))
+                "open_quick_settings" -> Act.press("quick_settings")
+                "press_key" -> Act.press(a.optString("key"))
+                "tap_element" -> afterUi(Act.tap(a.optString("label")))
+                "type_text" -> {
+                    val r = Act.typeText(a.optString("text"), a.optString("field").ifBlank { null }, a.optBoolean("replace"))
+                    if (r == Act.CONFIRM) "Поле не пустое. Повторите вызов с replace=true, если нужно заменить текст." else afterUi(r)
+                }
+                "scroll_screen" -> afterUi(Act.scroll(a.optString("direction", "down")))
+                "set_switch" -> afterUi(Act.setSwitch(a.optString("label").ifBlank { null }, a.optBoolean("on", true)))
+                "set_brightness" -> Act.brightnessSet(a.optInt("percent", 50))
+                "set_media_volume" -> Act.volSet("media", a.optInt("percent", 50))
+                "set_refresh_rate" -> Act.refreshSet(a.optInt("hz", 60))
+                "read_device" -> Act.deviceInfo(a.optString("what", "all"))
+                "read_location" -> Act.location()
+                "read_clipboard" -> Act.clipGet() ?: "Буфер пуст или недоступен (Android 10+ даёт читать его только приложению на переднем плане)."
+                "read_media" -> {
+                    val items = Act.findMedia(a.optString("kind", "images"), "", a.optInt("limit", 5).coerceIn(1, 15))
+                    if (items.isEmpty()) "Ничего не найдено или нет доступа к медиа." else items.joinToString("\n") { it.name }
+                }
+                "file_search" -> {
+                    val items = Act.findMedia("files", a.optString("query"), 8)
+                    if (items.isEmpty()) "Ничего не найдено или нет доступа к файлам." else items.joinToString("\n") { it.name }
+                }
+                "media_search" -> Act.playSearch(a.optString("query"))
+                "camera_photo" -> Act.camera(false, a.optBoolean("selfie"))
+                "camera_video" -> Act.camera(true, false)
+                "lock_screen" -> Act.lock()
+                "notification_reply" -> {
+                    val t = Notifs.findReplyTarget(a.optString("from"))
+                    if (t == null) "Не нашёл уведомление от «${a.optString("from")}» с быстрым ответом."
+                    else if (Notifs.send(t, a.optString("text"))) "Ответ отправлен." else "Не удалось отправить ответ."
+                }
+                "read_screen" -> Act.readScreen().take(3000)
+                else -> "Неизвестный инструмент: $name"
+            }
+        } catch (e: Exception) {
+            "Ошибка: " + e.message
+        }
+    }
+
+    private fun callModel(msgs: JSONArray, useTools: Boolean): JSONObject {
+        val t = if (useTools) tools else null
+        try {
+            return Ai.call(msgs, t, Ai.model())
+        } catch (e: Exception) {
+            val fb = Prefs.aiFallback
+            if (fb.isBlank() || Assistant.cancelFlag) throw e
+            return Ai.call(msgs, t, fb)
+        }
+    }
+
+    fun run(prompt: String, step: (String) -> Unit): String {
+        val msgs = JSONArray()
+        msgs.put(JSONObject().put("role", "system").put("content", Ai.system()))
+        var hist = ChatStore.cur.msgs.filter { it.role == "user" || it.role == "assistant" }.takeLast(14)
+        if (hist.isNotEmpty() && hist.last().role == "user") hist = hist.dropLast(1)
+        for (m in hist) msgs.put(JSONObject().put("role", m.role).put("content", m.text))
+        msgs.put(JSONObject().put("role", "user").put("content", prompt))
+        var useTools = Prefs.agentTools
+        val seen = HashMap<String, Int>()
+        var n = 0
+        while (n < 80) {
+            n++
+            if (Assistant.cancelFlag) return "Остановлено."
+            val msg: JSONObject
+            try {
+                msg = callModel(msgs, useTools)
+            } catch (e: Exception) {
+                if (Assistant.cancelFlag) return "Остановлено."
+                if (useTools && (e.message ?: "").contains("tool", true)) { useTools = false; continue }
+                throw e
+            }
+            val calls = msg.optJSONArray("tool_calls")
+            if (calls == null || calls.length() == 0) return msg.optString("content").ifBlank { "Готово." }
+            msgs.put(msg)
+            for (k in 0 until calls.length()) {
+                val call = calls.getJSONObject(k)
+                val f = call.getJSONObject("function")
+                val name = f.optString("name")
+                val args = try { JSONObject(f.optString("arguments", "{}").ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+                step(label(name, args))
+                val sig = name + args.toString()
+                val cnt = (seen[sig] ?: 0) + 1
+                seen[sig] = cnt
+                val res = if (cnt > 2 && name != "read_screen") "Повтор заблокирован: это же действие уже выполнялось дважды. Измените подход или завершите задачу." else exec(name, args)
+                msgs.put(JSONObject().put("role", "tool").put("tool_call_id", call.optString("id")).put("content", res.take(3500)))
+                if (Assistant.cancelFlag) return "Остановлено."
+            }
+        }
+        return "Достигнут лимит шагов (80). Могу продолжить, если напишете «продолжи»."
+    }
+}

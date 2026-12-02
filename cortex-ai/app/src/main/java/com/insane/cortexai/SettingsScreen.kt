@@ -1,0 +1,324 @@
+package com.insane.cortexai
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.ListView
+import android.widget.TextView
+
+class SettingsScreen(val act: MainActivity) : Screen(act) {
+    private val body = vbox()
+    override val root: View by lazy { build() }
+
+    override fun onShow() { fill() }
+
+    private fun build(): View {
+        val r = vbox()
+        r.setBackgroundColor(C.bg)
+        val head = hbox()
+        head.setPadding(dp(16), dp(12), dp(12), dp(8))
+        head.addView(tv("Настройки", 20f, C.acc, true), lp(0, WRAP, 1f))
+        r.addView(head, lp())
+        body.setPadding(dp(12), 0, dp(12), dp(24))
+        r.addView(scroll(body), lp(MATCH, 0, 1f))
+        return r
+    }
+
+    private fun fill() {
+        body.removeAllViews()
+        profile()
+        ai()
+        voice()
+        island()
+        permissions()
+        data()
+        about()
+    }
+
+    private fun gap(v: View) { body.addView(v, lp(MATCH, WRAP, 0f, 0, 0, 0, 10)) }
+
+    // ───────────── профиль ─────────────
+    private fun profile() {
+        val c1 = card("ПРОФИЛЬ")
+        c1.addView(inputRow("Как к вам обращаться", "Имя", { Prefs.userName }, { Prefs.userName = it }))
+        gap(c1)
+    }
+
+    // ───────────── ИИ ─────────────
+    private fun ai() {
+        val c1 = card("ИИ (любой OpenAI‑совместимый сервис)")
+        c1.addView(tv("Провайдер", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 4))
+        val presets = listOf(
+            "OpenRouter" to "https://openrouter.ai/api/v1",
+            "OpenAI" to "https://api.openai.com/v1",
+            "DeepSeek" to "https://api.deepseek.com/v1",
+            "Gemini" to "https://generativelanguage.googleapis.com/v1beta/openai",
+            "Groq" to "https://api.groq.com/openai/v1"
+        )
+        val row = hbox()
+        for ((n, u) in presets) {
+            row.addView(btn(n, Prefs.aiBase == u) { Prefs.aiBase = u; Prefs.aiModel = "auto"; Prefs.aiFallback = ""; fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        }
+        val hs = android.widget.HorizontalScrollView(act)
+        hs.isHorizontalScrollBarEnabled = false
+        hs.addView(row)
+        c1.addView(hs)
+        c1.addView(inputRow("Адрес API", "https://…/v1", { Prefs.aiBase }, { Prefs.aiBase = it.trim() }))
+        c1.addView(inputRow("Ключ API (хранится только на телефоне)", "sk-…", { Prefs.aiKey }, { Prefs.aiKey = it.trim() }, true))
+        c1.addView(tv("Модель: " + (if (Prefs.aiModel == "auto") "Авто" else Prefs.aiModel), 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 8, 0, 4))
+        val mr = hbox()
+        mr.addView(btn("Из списка") { pickModel(false) }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        mr.addView(btn("Авто") { Prefs.aiModel = "auto"; fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        mr.addView(btn("Вручную") { ask("ID модели", "например: deepseek/deepseek-chat", if (Prefs.aiModel == "auto") "" else Prefs.aiModel) { m -> if (m.isNotBlank()) { Prefs.aiModel = m.trim(); fill() } } })
+        c1.addView(mr)
+        c1.addView(tv("Резервная модель: " + (Prefs.aiFallback.ifBlank { "нет" }), 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 10, 0, 4))
+        val fr = hbox()
+        fr.addView(btn("Из списка") { pickModel(true) }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        fr.addView(btn("Убрать") { Prefs.aiFallback = ""; fill() })
+        c1.addView(fr)
+        c1.addView(choiceRow("Стиль ответов", listOf("0" to "Кратко", "1" to "Сбалансированно", "2" to "Подробно"),
+            { Prefs.aiStyle.toString() }, { Prefs.aiStyle = it.toInt() }))
+        c1.addView(choiceRow("Язык ответов", listOf("auto" to "Авто", "ru" to "Русский", "en" to "English"),
+            { Prefs.aiLang }, { Prefs.aiLang = it }))
+        c1.addView(switchRow("Управление телефоном через ИИ", "Модель сама открывает приложения, нажимает и вводит текст (инструменты). Если модель не поддерживает инструменты — отключится автоматически.",
+            { Prefs.agentTools }, { Prefs.agentTools = it }))
+        c1.addView(btn("Проверить подключение", true) { testAi() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+        gap(c1)
+    }
+
+    private fun testAi() {
+        toast("Проверяю…")
+        bg {
+            try {
+                val a = Ai.ask("Отвечай одним словом.", "Скажи: работает")
+                ui { toast("ИИ ответил: " + a.take(60)) }
+            } catch (e: Exception) { ui { toast(e.message ?: "Ошибка") } }
+        }
+    }
+
+    private fun pickModel(fallback: Boolean) {
+        toast("Загружаю список моделей…")
+        bg {
+            try {
+                val ms = Ai.models()
+                ui { modelDialog(ms, fallback) }
+            } catch (e: Exception) { ui { toast("Не удалось получить список: " + (e.message ?: "")) } }
+        }
+    }
+
+    private fun modelDialog(ms: List<String>, fallback: Boolean) {
+        val box = vbox()
+        box.setPadding(dp(16), dp(8), dp(16), 0)
+        val q = edt("Поиск среди ${ms.size} моделей")
+        box.addView(q, lp())
+        val lv = ListView(act)
+        box.addView(lv, lp(MATCH, dp(320)))
+        var shown: List<String> = ms
+        val ad = ArrayAdapter<String>(act, android.R.layout.simple_list_item_1, ArrayList(ms))
+        lv.adapter = ad
+        val dlg = AlertDialog.Builder(act, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle(if (fallback) "Резервная модель" else "Модель").setView(box).setNegativeButton("Отмена", null).create()
+        q.onChange { s ->
+            val f = ms.filter { it.lowercase().contains(s.lowercase().trim()) }
+            shown = f
+            ad.clear()
+            ad.addAll(f)
+            ad.notifyDataSetChanged()
+        }
+        lv.setOnItemClickListener { _, _, pos, _ ->
+            if (pos < shown.size) {
+                if (fallback) Prefs.aiFallback = shown[pos] else Prefs.aiModel = shown[pos]
+                dlg.dismiss()
+                fill()
+            }
+        }
+        dlg.show()
+    }
+
+    // ───────────── голос ─────────────
+    private fun voice() {
+        val c1 = card("ГОЛОС")
+        c1.addView(switchRow("Слово-активация «Кортекс»", "Слушает в фоне (офлайн). Говорите команду целиком: «Кортекс, громче».",
+            { Prefs.wake }, { v ->
+                if (v) {
+                    val e = VoiceCtl.start(act)
+                    if (e != null) { toast(e); Prefs.wake = false; fill() }
+                } else VoiceCtl.stop(act)
+            }))
+        c1.addView(switchRow("Ждать команду после «Кортекс»", "Если сказали только слово-активацию — слушать следующую фразу",
+            { Prefs.wakeTwoStep }, { Prefs.wakeTwoStep = it }))
+        c1.addView(choiceRow("Язык распознавания", listOf("ru" to "Русский", "en" to "English"), { Prefs.voiceLang }, { v ->
+            Prefs.voiceLang = v
+            if (Voice.running) bg { Voice.stop(); Voice.start() }
+            fill()
+        }))
+        val st = tv(if (Voice.hasModel()) "Модель распознавания установлена ✓" else "Модель не скачана (≈45 МБ, нужен интернет один раз)", 13f,
+            if (Voice.hasModel()) C.acc else C.bad)
+        c1.addView(st, lp(MATCH, WRAP, 0f, 0, 4, 0, 6))
+        if (!Voice.hasModel()) {
+            c1.addView(btn("Скачать модель", true) { download(st) })
+        }
+        c1.addView(switchRow("Озвучивать ответы", "Читать ответы вслух", { Prefs.speak }, { Prefs.speak = it }))
+        c1.addView(switchRow("Продолжать диалог без нажатий", "После ответа снова слушать (кнопка 🗣 в чате)", { Prefs.contDialog }, { Prefs.contDialog = it }))
+        c1.addView(switchRow("Команды фонарика", "«Включи фонарик», «посвети», «выключи свет»", { Prefs.flashCmd }, { Prefs.flashCmd = it }))
+        c1.addView(choiceRow("Энергопотребление прослушивания", listOf("0" to "Экономный", "1" to "Сбалансированный", "2" to "Максимальный"),
+            { Prefs.power.toString() }, { Prefs.power = it.toInt() }))
+        c1.addView(tv("Экономный: не слушает при выключенном экране.", 12f, C.sub))
+        gap(c1)
+    }
+
+    private fun download(st: TextView) {
+        st.text = "Скачиваю… 0%"
+        Voice.download(Prefs.voiceLang, { p -> st.text = "Скачиваю и распаковываю… $p%" }, { err ->
+            if (err == null) { toast("Модель установлена"); fill() } else { st.text = err; st.setTextColor(C.bad) }
+        })
+    }
+
+    // ───────────── островок ─────────────
+    private fun island() {
+        val c1 = card("ОСТРОВОК")
+        c1.addView(choiceRow("Режим", listOf("0" to "Постоянный", "1" to "По вызову", "2" to "Выключен"),
+            { Prefs.islandMode.toString() }, { v ->
+                Prefs.islandMode = v.toInt()
+                if (v == "0") Island.idle() else if (v == "2") Island.hide()
+            }))
+        c1.addView(btn("Показать пример", true) { if (Island.can()) Island.preview() else toast("Нужно разрешение «Поверх других приложений» (раздел ниже)") },
+            lp(WRAP, WRAP, 0f, 0, 4, 0, 6))
+        c1.addView(choiceRow("Цвет", Island.COLORS.keys.map { it to Tx.cap(it) }, { Prefs.isColor }, { Prefs.isColor = it; Island.preview() }))
+        c1.addView(seekRow("Размер, %", 50, 125, { Prefs.isSize }, { Prefs.isSize = it; Island.preview() }))
+        c1.addView(seekRow("Непрозрачность, %", 20, 100, { Prefs.isAlpha }, { Prefs.isAlpha = it; Island.preview() }))
+        c1.addView(seekRow("Ширина, %", 50, 200, { Prefs.isW }, { Prefs.isW = it; Island.preview() }))
+        c1.addView(seekRow("Высота, %", 50, 200, { Prefs.isH }, { Prefs.isH = it; Island.preview() }))
+        c1.addView(seekRow("Скругление углов", 0, 40, { Prefs.isRadius }, { Prefs.isRadius = it; Island.preview() }))
+        c1.addView(seekRow("Смещение по горизонтали", -200, 200, { Prefs.isX }, { Prefs.isX = it; Island.preview() }))
+        c1.addView(seekRow("Отступ сверху", 0, 300, { Prefs.isY }, { Prefs.isY = it; Island.preview() }))
+        c1.addView(switchRow("Рамка", null, { Prefs.isBorder }, { Prefs.isBorder = it; Island.preview() }))
+        c1.addView(choiceRow("Анимация", listOf("плавная" to "Плавная", "короткая" to "Короткая", "без анимации" to "Без анимации"),
+            { Prefs.isAnim }, { Prefs.isAnim = it }))
+        c1.addView(choiceRow("Что показывать", listOf("статус" to "Статус", "прогресс" to "Прогресс", "результат" to "Результат", "смайлик" to "Смайлик", "символ" to "Символ"),
+            { Prefs.isContent }, { Prefs.isContent = it; Island.preview() }))
+        c1.addView(btn("Вернуть стандартное оформление") {
+            Prefs.isSize = 100; Prefs.isAlpha = 95; Prefs.isW = 100; Prefs.isH = 100; Prefs.isRadius = 22; Prefs.isBorder = false
+            Prefs.isColor = "графит"; Prefs.isAnim = "плавная"; Prefs.isContent = "статус"; Prefs.isX = 0; Prefs.isY = 28
+            Island.refresh(); fill()
+        }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+        c1.addView(tv("Островок скрывается в альбомной ориентации. Голосом: «сдвинь островок влево», «прозрачнее», «цвет мята», «размер 80%».", 12f, C.sub), lp(MATCH, WRAP, 0f, 0, 8, 0, 0))
+        gap(c1)
+    }
+
+    // ───────────── разрешения ─────────────
+    private class P(val title: String, val sub: String, val ok: () -> Boolean, val fix: () -> Unit)
+
+    private fun req(vararg p: String) { act.requestPermissions(arrayOf(*p), 21) }
+
+    private fun open(action: String, pkg: Boolean = false) {
+        val i = Intent(action)
+        if (pkg) i.data = Uri.parse("package:" + act.packageName)
+        try { act.startActivity(i) } catch (e: Exception) {
+            try { act.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + act.packageName))) } catch (e2: Exception) { }
+        }
+    }
+
+    private fun secure(key: String): String = Settings.Secure.getString(act.contentResolver, key) ?: ""
+
+    private fun perms(): List<P> {
+        val l = ArrayList<P>()
+        val media = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        l.add(P("Микрофон", "Голосовые команды, слово-активация", { Act.granted(Manifest.permission.RECORD_AUDIO) }) { req(Manifest.permission.RECORD_AUDIO) })
+        l.add(P("Уведомления (показ)", "Напоминания и значок прослушивания",
+            { Build.VERSION.SDK_INT < 33 || Act.granted(Manifest.permission.POST_NOTIFICATIONS) }) { req(Manifest.permission.POST_NOTIFICATIONS) })
+        l.add(P("Поверх других приложений", "«Островок»", { Island.can() }) { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, true) })
+        l.add(P("Спец. возможности → CORTEX", "Нажатия, ввод текста, жесты, чтение экрана, переключатели",
+            { A11y.on() || secure(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).contains(act.packageName + "/") }) { open(Settings.ACTION_ACCESSIBILITY_SETTINGS) })
+        l.add(P("Доступ к уведомлениям", "Чтение, ответы, «что играет», «лайк»",
+            { Notifs.on() || secure("enabled_notification_listeners").contains(act.packageName) }) { open(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) })
+        l.add(P("Изменение системных настроек", "Яркость, частота экрана, автоповорот",
+            { Settings.System.canWrite(act) }) { open(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) })
+        l.add(P("Контакты", "Звонки и SMS по имени", { Act.granted(Manifest.permission.READ_CONTACTS) }) { req(Manifest.permission.READ_CONTACTS) })
+        l.add(P("Ответы на звонки", "«Ответь на звонок», «сбрось»", { Act.granted(Manifest.permission.ANSWER_PHONE_CALLS) }) { req(Manifest.permission.ANSWER_PHONE_CALLS) })
+        l.add(P("Геолокация", "«Где я»", { Act.granted(Manifest.permission.ACCESS_FINE_LOCATION) }) { req(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) })
+        l.add(P("Фото, видео, аудио", "Поиск и открытие файлов",
+            { Act.granted(Manifest.permission.READ_MEDIA_IMAGES) || Act.granted(Manifest.permission.READ_EXTERNAL_STORAGE) }) { req(*media) })
+        l.add(P("Точные будильники", "Напоминания ровно в срок",
+            { Build.VERSION.SDK_INT < 31 || act.getSystemService(AlarmManager::class.java).canScheduleExactAlarms() }) { open(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, true) })
+        l.add(P("«Не беспокоить»", "Беззвучный режим и переключение DND",
+            { act.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted }) { open(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) })
+        l.add(P("Без ограничений батареи", "Чтобы прослушивание не засыпало",
+            { act.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(act.packageName) }) { open(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, true) })
+        l.add(P("Цифровой помощник Android", "Вызов CORTEX долгим нажатием кнопки питания/домой",
+            { secure("assistant").contains(act.packageName) }) { open(Settings.ACTION_VOICE_INPUT_SETTINGS) })
+        return l
+    }
+
+    private fun permissions() {
+        val c1 = card("РАЗРЕШЕНИЯ (МАСТЕР)")
+        c1.addView(tv("Нажмите на пункт, чтобы выдать доступ. Вернётесь в приложение — статус обновится.", 12f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        for (p in perms()) {
+            val ok = try { p.ok() } catch (e: Exception) { false }
+            val row = hbox()
+            row.setPadding(0, dp(7), 0, dp(7))
+            row.addView(tv(if (ok) "✅" else "⭕", 16f), lp(WRAP, WRAP, 0f, 0, 0, 10, 0))
+            val col = vbox()
+            col.addView(tv(p.title, 14f, if (ok) C.text else C.acc, true))
+            col.addView(tv(p.sub, 12f, C.sub))
+            row.addView(col, lp(0, WRAP, 1f))
+            if (!ok) row.setOnClickListener { p.fix() }
+            c1.addView(row)
+        }
+        c1.addView(actionRow("Фон и автозапуск (iQOO / vivo / Xiaomi и др.)",
+            "Откройте «О приложении» и включите: Автозапуск, Работа в фоне / Без ограничений, Всплывающие окна в фоне.") {
+            open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true)
+        })
+        gap(c1)
+    }
+
+    // ───────────── данные ─────────────
+    private fun data() {
+        val c1 = card("ДАННЫЕ")
+        c1.addView(actionRow("Очистить историю чатов", null) { confirmDlg("Удалить все сохранённые чаты?") { ChatStore.clearAll(); toast("Готово") } })
+        c1.addView(actionRow("Очистить память ассистента", null) { confirmDlg("Забыть всё, что я о вас помню?") { Store.saveFacts(emptyList()); toast("Готово") } })
+        c1.addView(actionRow("Экспортировать текущий чат", null) {
+            act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, ChatStore.export(ChatStore.cur)), "Экспорт"))
+        })
+        c1.addView(actionRow("Сбросить все данные и настройки", "Чаты, память, напоминания, списки, сценарии, ключ ИИ") {
+            confirmDlg("Удалить ВСЕ данные CORTEX и сбросить настройки?") {
+                VoiceCtl.stop(act)
+                Reminders.clearAll()
+                Island.hide()
+                Prefs.clearAll()
+                ChatStore.clearAll()
+                toast("Сброшено")
+                fill()
+            }
+        })
+        gap(c1)
+    }
+
+    private fun about() {
+        val c1 = card("О ПРИЛОЖЕНИИ")
+        c1.addView(tv("CORTEX AI 0.1.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
+        c1.addView(actionRow("Что умею (полный список команд)", null) {
+            val t = tv(Help.FULL, 14f)
+            t.setPadding(dp(16), dp(8), dp(16), dp(24))
+            val r = vbox()
+            val h = hbox()
+            h.setPadding(dp(8), dp(12), dp(8), dp(8))
+            h.addView(iconBtn("←") { act.popOverlay() })
+            h.addView(tv("Что умею", 18f, C.text, true))
+            r.addView(h, lp())
+            r.addView(scroll(t), lp(MATCH, 0, 1f))
+            act.pushOverlay(r)
+        })
+        gap(c1)
+    }
+}
