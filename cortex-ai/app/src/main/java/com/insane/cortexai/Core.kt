@@ -84,6 +84,10 @@ object Prefs {
     var agentTools by PB("agentTools", true)
     /** Полный ИИ-режим: любую фразу понимает ИИ и сам управляет телефоном. */
     var aiFirst by PB("aiFirst", true)
+    /** Имя ассистента (на него же он откликается голосом). */
+    var botName by PS("botName", "Cortex")
+    /** Как распознаватель слышит имя у этого пользователя (варианты через «|»). */
+    var wakeExtra by PS("wakeExtra", "")
     var aiMaxTokens by PI("aiMaxTokens", 2048)
     var aiHistory by PI("aiHistory", 10)
     var tokIn by PI("tokIn", 0)
@@ -414,5 +418,25 @@ object Calc {
         if (!rx("\\d").containsMatchIn(t) || !rx("[+\\-*/^%]").containsMatchIn(t)) return null
         val v = eval(t) ?: return null
         return fmt(v)
+    }
+}
+
+/** Имя ассистента: показывается в интерфейсе, на него он откликается и так себя называет в ответах ИИ. */
+object Bot {
+    fun name(): String = Prefs.botName.trim().ifBlank { "Cortex" }
+    fun upper(): String = name().uppercase()
+    /** Имя по умолчанию — для него есть готовые варианты распознавания «кортекс/картекс/…». */
+    fun isDefault(): Boolean = Tx.phon(name()) == Tx.phon("cortex")
+    /** Как имя звучит по-русски (для подсказок «Скажите «…»»). */
+    fun spoken(): String = if (isDefault()) "Кортекс" else name()
+    fun extras(): List<String> = Prefs.wakeExtra.split('|').map { Tx.lc(it).trim() }.filter { it.isNotEmpty() }
+
+    fun rename(n0: String): String? {
+        val n = n0.trim().trim('.', '!', '«', '»', '"', ' ').replace(rx("\\s+"), " ")
+        if (n.length < 2 || n.length > 24) return "Имя должно быть от 2 до 24 символов."
+        if (Tx.phon(n).length < 3) return "Слишком короткое имя — его будет трудно отличить от других слов. Выберите подлиннее."
+        Prefs.botName = n.replaceFirstChar { it.uppercaseChar() }
+        Prefs.wakeExtra = ""
+        return null
     }
 }

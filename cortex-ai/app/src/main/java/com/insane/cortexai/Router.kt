@@ -178,6 +178,15 @@ object Router {
     // ───────────── сценарии ─────────────
     /** «Когда я говорю доброе утро — отправь маме доброе утро и хорошего дня» → своя голосовая команда. */
     private fun tryAlias(t: String): Reply? {
+        // «Теперь тебя зовут Джарвис», «смени имя на Пятница», «как тебя зовут»
+        val rn = rx("^(?:теперь\\s+)?(?:тебя зовут|зови себя|называй себя|называйся|твое имя|твоё имя|смени(?:\\s+сво[её])?\\s+имя на|поменяй(?:\\s+сво[её])?\\s+имя на|переименуйся в|я буду звать тебя|буду звать тебя)\\s+(.+)$").find(t)
+        if (rn != null) {
+            val err = Bot.rename(rn.groupValues[1])
+            if (err != null) return Reply(err)
+            if (Voice.running) bg { Voice.stop(); Voice.start() }
+            return Reply("Теперь меня зовут ${Bot.name()}. Зовите: «${Bot.spoken()}, …». Если не буду откликаться — Настройки → Голос → «Научить произношению».")
+        }
+        if (rx("^(?:как тебя зовут|как твое имя|как твоё имя|кто ты)$").matches(t)) return Reply("Меня зовут ${Bot.name()}.")
         if (rx("^(?:история(?: команд)?|покажи историю(?: команд)?|что я говорил|последние команды)$").matches(t)) {
             val h = History.all().take(10)
             if (h.isEmpty()) return Reply("История пока пустая.")
@@ -243,7 +252,7 @@ object Router {
         val name = phrase.replaceFirstChar { it.uppercaseChar() }
         list.add(Scn(name, mutableListOf(phrase), mutableListOf(Step("cmd", cmd))))
         Scenarios.save(list)
-        return Reply("Запомнил. Скажите «Кортекс, $phrase» — и я выполню: «$cmd». Изменить или удалить можно на вкладке «Команды» или командой «удали команду $phrase».")
+        return Reply("Запомнил. Скажите «${Bot.spoken()}, $phrase» — и я выполню: «$cmd». Изменить или удалить можно на вкладке «Команды» или командой «удали команду $phrase».")
     }
 
     private fun tryScenario(t: String): Reply? {

@@ -66,7 +66,7 @@ object Island {
         h.post {
             if (Prefs.islandMode != 0 || !can()) return@post
             ensure()
-            apply("CORTEX", -1, false)
+            apply(Bot.upper(), -1, false)
         }
     }
 
@@ -169,7 +169,7 @@ object Island {
     private fun contentFor(text: String, stoppable: Boolean): String = when (Prefs.isContent) {
         "прогресс" -> ""
         "результат" -> if (lastResult.isNotBlank()) short(lastResult) else text
-        "смайлик" -> if (stoppable) "⏳" else if (text == "CORTEX") "🙂" else "✅"
+        "смайлик" -> if (stoppable) "⏳" else if (text == Bot.upper()) "🙂" else "✅"
         "символ" -> "◉"
         else -> text
     }

@@ -174,14 +174,44 @@ object Voice {
         override fun onTimeout() { }
     }
 
+    /** Похоже ли слово (или склейка слов) на имя ассистента. */
+    fun isName(w0: String): Boolean {
+        val w = Tx.lc(w0).replace(" ", "")
+        if (w.isEmpty()) return false
+        if (Bot.extras().any { it.replace(" ", "") == w }) return true
+        if (Bot.isDefault() && WAKE.any { it == w || (w.length >= 6 && Tx.lev(it, w) <= 1) }) return true
+        val pn = Tx.phon(Bot.name())
+        val pw = Tx.phon(w)
+        if (pn.length < 3 || pw.isEmpty()) return false
+        return pw == pn || (pn.length >= 5 && Tx.lev(pw, pn) <= 1)
+    }
+
     private fun findWake(t: String): String? {
         val toks = t.split(' ').filter { it.isNotEmpty() }
-        fun isWake(w: String): Boolean = WAKE.any { it == w || (w.length >= 6 && Tx.lev(it, w) <= 1) }
         for (i in toks.indices) {
-            if (isWake(toks[i])) return toks.drop(i + 1).joinToString(" ")
-            if (i + 1 < toks.size && isWake(toks[i] + toks[i + 1])) return toks.drop(i + 2).joinToString(" ")
+            // имя может распознаться одним, двумя или тремя словами («джар вис»)
+            for (k in 1..3) {
+                if (i + k > toks.size) break
+                if (isName(toks.subList(i, i + k).joinToString(""))) return toks.drop(i + k).joinToString(" ")
+            }
         }
         return null
+    }
+
+    /** Научить узнавать имя: пользователь произносит его, запоминаем, как его слышит распознаватель. */
+    fun learnName(cb: (String) -> Unit) {
+        listenOnce { heard0 ->
+            val heard = Tx.lc(heard0).trim()
+            when {
+                heard.isEmpty() -> cb("Не расслышал. Попробуйте ещё раз, чуть громче.")
+                isName(heard.replace(" ", "")) -> cb("Слышу «$heard» — узнаю ✓")
+                else -> {
+                    val ex = (Bot.extras() + heard).distinct().takeLast(6)
+                    Prefs.wakeExtra = ex.joinToString("|")
+                    cb("Запомнил: «$heard» — теперь это тоже ${Bot.name()}.")
+                }
+            }
+        }
     }
 
     private fun handle(text: String) {
@@ -322,8 +352,8 @@ class VoiceService : Service() {
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, "service")
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("CORTEX слушает")
-            .setContentText("Скажите «Кортекс» и команду целиком")
+            .setContentTitle(Bot.name() + " слушает")
+            .setContentText("Скажите «" + Bot.spoken() + "» и команду целиком")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Стоп", stopPi).build())

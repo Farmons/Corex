@@ -209,15 +209,39 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     // ───────────── голос ─────────────
     private fun voice() {
+        // Имя ассистента: на него он откликается и так себя называет
+        val cn = card("ИМЯ АССИСТЕНТА")
+        val nameRow = hbox()
+        val nameTv = tv(Bot.name(), 20f, C.text, true)
+        nameRow.addView(nameTv, lp(0, WRAP, 1f))
+        nameRow.addView(btn("Изменить", true) {
+            ask("Как зовут ассистента?", "Например: Джарвис", Bot.name()) { n ->
+                val err = Bot.rename(n)
+                if (err != null) toast(err) else { toast("Теперь меня зовут ${Bot.name()}"); if (Voice.running) bg { Voice.stop(); Voice.start() }; fill() }
+            }
+        })
+        cn.addView(nameRow)
+        cn.addView(tv("Откликается на «${Bot.spoken()}». Если не слышит имя — нажмите «Научить произношению» и скажите его пару раз.", 12f, C.sub), lp(MATCH, WRAP, 0f, 0, 6, 0, 8))
+        val nr2 = hbox()
+        nr2.addView(btn("Научить произношению") {
+            if (!Voice.hasModel()) { toast("Сначала скачайте модель распознавания ниже"); return@btn }
+            toast("Скажите имя: «${Bot.spoken()}»")
+            Voice.learnName { r -> ui { toast(r) } }
+        }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        if (Bot.extras().isNotEmpty()) nr2.addView(btn("Сбросить") { Prefs.wakeExtra = ""; fill() })
+        cn.addView(nr2)
+        if (!Bot.isDefault()) cn.addView(btn("Вернуть «Cortex»") { Bot.rename("Cortex"); fill() }, lp(WRAP, WRAP, 0f, 0, 6, 0, 0))
+        body.addView(cn, lp(MATCH, WRAP, 0f, 0, 0, 0, 12))
+
         val c1 = card("ГОЛОС")
-        c1.addView(switchRow("Слово-активация «Кортекс»", "Слушает в фоне (офлайн). Говорите команду целиком: «Кортекс, громче».",
+        c1.addView(switchRow("Слово-активация «${Bot.spoken()}»", "Слушает в фоне (офлайн). Говорите команду целиком: «${Bot.spoken()}, громче».",
             { Prefs.wake }, { v ->
                 if (v) {
                     val e = VoiceCtl.start(act)
                     if (e != null) { toast(e); Prefs.wake = false; fill() }
                 } else VoiceCtl.stop(act)
             }))
-        c1.addView(switchRow("Ждать команду после «Кортекс»", "Если сказали только слово-активацию — слушать следующую фразу",
+        c1.addView(switchRow("Ждать команду после «${Bot.spoken()}»", "Если сказали только слово-активацию — слушать следующую фразу",
             { Prefs.wakeTwoStep }, { Prefs.wakeTwoStep = it }))
         c1.addView(choiceRow("Язык распознавания", listOf("ru" to "Русский", "en" to "English"), { Prefs.voiceLang }, { v ->
             Prefs.voiceLang = v
@@ -375,7 +399,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("Cortex 0.7.2 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.8.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)

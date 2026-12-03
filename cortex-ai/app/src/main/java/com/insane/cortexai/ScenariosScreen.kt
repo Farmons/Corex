@@ -43,7 +43,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
         val cd = card("МОИ ГОЛОСОВЫЕ КОМАНДЫ")
         val mine = all.filter { isAlias(it) }
         if (mine.isEmpty()) {
-            cd.addView(tv("Пока нет. Скажите: «Кортекс, когда я говорю доброе утро, отправь маме доброе утро и хорошего дня» — или нажмите кнопку ниже.", 13f, C.sub),
+            cd.addView(tv("Пока нет. Скажите: «${Bot.spoken()}, когда я говорю доброе утро, отправь маме доброе утро и хорошего дня» — или нажмите кнопку ниже.", 13f, C.sub),
                 lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
         }
         for (s in mine) {
@@ -71,7 +71,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
     private fun timedCard() {
         val cd = card("КОМАНДЫ ПО ВРЕМЕНИ")
         val l = Reminders.timed()
-        if (l.isEmpty()) cd.addView(tv("Пока нет. Скажите: «Кортекс, каждый день в 8:00 отправь маме доброе утро» — или нажмите кнопку ниже.", 13f, C.sub),
+        if (l.isEmpty()) cd.addView(tv("Пока нет. Скажите: «${Bot.spoken()}, каждый день в 8:00 отправь маме доброе утро» — или нажмите кнопку ниже.", 13f, C.sub),
             lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
         for (r in l) {
             val row = hbox()
@@ -130,7 +130,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
                 all.add(Scn(p.replaceFirstChar { it.uppercaseChar() }, mutableListOf(p), mutableListOf(Step("cmd", c.trim()))))
                 Scenarios.save(all)
                 fill()
-                toast("Готово: «Кортекс, $p»")
+                toast("Готово: «${Bot.spoken()}, $p»")
             }
         }
     }

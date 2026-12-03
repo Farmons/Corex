@@ -23,6 +23,8 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
     private var lastSession = ""
     private var liveMsg: Msg? = null
     private var liveView: TextView? = null
+    private lateinit var nameDots: DotText
+    private lateinit var avatar: TextView
     private var lastCount = -1
     private val chips = hbox()
 
@@ -35,7 +37,8 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         val head = hbox()
         head.setBackgroundColor(C.bg)
         head.setPadding(dp(14), dp(12), dp(4), dp(10))
-        val av = tv("C", 19f, C.onAcc, true)
+        val av = tv(Bot.name().take(1).uppercase(), 19f, C.onAcc, true)
+        avatar = av
         av.typeface = MONO
         av.gravity = Gravity.CENTER
         av.background = circle(0xFFFFFFFF.toInt())
@@ -48,7 +51,8 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         avBox.addView(dot, dlp)
         head.addView(avBox, lp(dp(44), dp(44), 0f, 0, 0, 12, 0))
         val titles = vbox()
-        titles.addView(DotText(act, "CORTEX", 2.2f), lp(WRAP, WRAP, 0f, 0, 2, 0, 4))
+        nameDots = DotText(act, Bot.upper(), 2.2f)
+        titles.addView(nameDots, lp(WRAP, WRAP, 0f, 0, 2, 0, 4))
         subtitle = tv("", 11f, C.sub)
         subtitle.typeface = MONO
         subtitle.letterSpacing = 0.06f
@@ -153,7 +157,7 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
 
     private fun menu() {
         val items = listOf("История чатов", "Новый чат", "Временный чат", "Голосовой диалог")
-        pick("Cortex", items) { i ->
+        pick(Bot.name(), items) { i ->
             when (i) {
                 0 -> openHistory()
                 1 -> ChatStore.startNew(false)
@@ -237,6 +241,7 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         subtitle.text = subtitle.text.toString().uppercase()
         subtitle.setTextColor(if (Assistant.busy) C.red else C.sub)
         list.removeAllViews()
+        if (::nameDots.isInitialized && nameDots.text != Bot.upper()) { nameDots.text = Bot.upper(); avatar.text = Bot.name().take(1).uppercase() }
         fillChips()
         liveMsg = null
         liveView = null
@@ -288,11 +293,11 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         c1.gravity = Gravity.CENTER_HORIZONTAL
         c1.setPadding(dp(20), dp(22), dp(20), dp(18))
         c1.background = shape(C.bg, 22, C.line)
-        c1.addView(DotText(act, "CORTEX", 4.2f), lp(WRAP, WRAP, 0f, 0, 4, 0, 6))
+        c1.addView(DotText(act, Bot.upper(), if (Bot.upper().length > 8) 3.0f else 4.2f), lp(WRAP, WRAP, 0f, 0, 4, 0, 6))
         val rd = View(act)
         rd.background = circle(C.red)
         c1.addView(rd, lp(dp(8), dp(8), 0f, 0, 2, 0, 8))
-        val d = tv("Скажите «Кортекс» или напишите команду. Большинство команд работает без интернета.", 14f, C.sub)
+        val d = tv("Скажите «${Bot.spoken()}» или напишите команду. Большинство команд работает без интернета.", 14f, C.sub)
         d.gravity = Gravity.CENTER
         c1.addView(d, lp(MATCH, WRAP, 0f, 0, 6, 0, 14))
         val tips = listOf(
