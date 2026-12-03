@@ -26,8 +26,8 @@ import android.widget.Toast
 
 /** Спокойная тёмная тема: нейтральные серые поверхности, один сдержанный фиолетовый акцент. */
 object C {
-    val bg = 0xFF0C0C0E.toInt()
-    val card = 0xFF17171A.toInt()
+    val bg = 0xFF0E0E12.toInt()
+    val card = 0xFF19191E.toInt()
     val line = 0xFF26262B.toInt()
     val text = 0xFFEDEDEF.toInt()
     val sub = 0xFF8E8E96.toInt()
@@ -36,7 +36,7 @@ object C {
     val accBg = 0xFF222226.toInt()
     val onAcc = 0xFFFFFFFF.toInt()
     val bad = 0xFFF87171.toInt()
-    val me = 0xFF2E2A3A.toInt()
+    val me = 0xFF3D2F73.toInt()
 }
 
 val MEDIUM: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -186,10 +186,10 @@ interface Ui {
     fun card(title: String? = null): LinearLayout {
         val l = vbox()
         l.setPadding(dp(14), dp(12), dp(14), dp(12))
-        l.background = shape(C.card, 12, C.line)
+        l.background = shape(C.card, 12)
         if (title != null) {
             val t = if (title == title.uppercase()) title.lowercase().replaceFirstChar { it.uppercaseChar() } else title
-            l.addView(tv(t, 13f, C.sub, true), lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+            l.addView(tv(t, 14f, C.acc, true), lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
         }
         return l
     }

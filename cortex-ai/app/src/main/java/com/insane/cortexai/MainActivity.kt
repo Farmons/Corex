@@ -38,7 +38,7 @@ class MainActivity : Activity(), Ui {
         divider.setBackgroundColor(C.line)
         root.addView(divider, lp(MATCH, 1))
         val bar = hbox()
-        bar.setBackgroundColor(C.bg)
+        bar.setBackgroundColor(C.card)
         screens = listOf(ChatScreen(this), ScenariosScreen(this), OrganizerScreen(this), SettingsScreen(this))
         val names = listOf("Чат", "Команды", "Дела", "Настройки")
         for ((i, n) in names.withIndex()) {
@@ -60,8 +60,8 @@ class MainActivity : Activity(), Ui {
         body.removeAllViews()
         body.addView(screens[i].root, FrameLayout.LayoutParams(MATCH, MATCH))
         for ((k, t) in tabViews.withIndex()) {
-            t.setTextColor(if (k == i) C.text else C.sub)
-            t.background = if (k == i) shape(C.accBg, 10) else null
+            t.setTextColor(if (k == i) C.acc else C.sub)
+            t.background = null
         }
         screens[i].onShow()
     }

@@ -611,6 +611,35 @@ object Act {
     }
 
     // ───────────── сообщения в мессенджерах ─────────────
+    private val SEND = listOf("Отправить", "Send", "Отправка", "Поделиться", "Готово")
+
+    private fun messengerApp(app: String): AppInfo? {
+        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; "max" -> "oneme"; else -> app }
+        return apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
+            ?: if (app == "max") apps().firstOrNull { Tx.lc(it.label) == "max" || Tx.lc(it.label) == "макс" } else null
+    }
+
+    /** Открыть чат с человеком в мессенджере (без отправки). */
+    fun openChat(app: String, contact0: String): String {
+        val a = messengerApp(app) ?: return "Не нашёл приложение для «$app»."
+        val c = bestContact(contact0)?.first ?: contact0.replaceFirstChar { it.uppercaseChar() }
+        if (!Lock.ensure()) return Lock.deferCurrent()
+        val i = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return "Не могу открыть ${a.label}."
+        if (!launch(i)) return "Не удалось открыть ${a.label}."
+        lastApp = a.label
+        if (!A11y.on()) return "Открыл ${a.label} — найдите чат «$c» сами (или включите службу CORTEX в спецвозможностях, тогда открою сам)."
+        A11y.waitPkg(a.pkg, 4000)
+        Thread.sleep(300)
+        if (A11y.waitItem(c, 1500)) return "Открыл чат с $c в ${a.label}."
+        // Нет в списке — ищем через поиск
+        if (A11y.clickItem("Поиск") || A11y.clickItem("Search") || A11y.clickLabel("search")) {
+            Thread.sleep(500)
+            typeText(c, null, true)
+            if (A11y.waitItem(c, 3500)) return "Открыл чат с $c в ${a.label}."
+        }
+        return "Открыл ${a.label}, но чат «$c» не нашёл — проверьте, как он подписан в ${a.label}."
+    }
+
     fun messenger(app: String, contact0: String, text: String): String {
         val contact = bestContact(contact0)?.first ?: contact0
         if (app == "sms") {
@@ -618,9 +647,7 @@ object Act {
             return smsSend(n, text, contact)
         }
         if (!Lock.ensure()) return Lock.deferCurrent()
-        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; "max" -> "oneme"; else -> app }
-        val a = apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
-            ?: if (app == "max") apps().firstOrNull { Tx.lc(it.label) == "max" || Tx.lc(it.label) == "макс" } else null
+        val a = messengerApp(app)
         if (a == null && app != "whatsapp") return "Не нашёл приложение для «$app»."
         var started = false
         if (app == "whatsapp") {
@@ -637,13 +664,13 @@ object Act {
             started = launch(i)
             if (started && A11y.on()) {
                 val who = if (A11y.waitFor(contact, 5000)) contact else if (contact != contact0 && A11y.waitFor(contact0, 800)) contact0 else null
-                if (who != null) { A11y.clickLabel(who); A11y.waitAny(listOf("Отправить", "Send"), 2500) }
+                if (who != null) { A11y.clickItem(who); A11y.waitAny(SEND, 2500) }
             }
         }
         if (!started) return "Не удалось открыть чат."
         if (!A11y.on()) return "Открыл переписку с текстом — нажмите «Отправить» сами."
-        A11y.waitAny(listOf("Отправить", "Send"), 3500)
-        val sent = A11y.clickLabel("Отправить") || A11y.clickLabel("Send")
+        A11y.waitAny(SEND, 3500)
+        val sent = SEND.any { A11y.clickItem(it) } || A11y.clickLabel("send")
         return if (sent) "Отправил сообщение: «$text» ($contact)." else "Открыл переписку с текстом — кнопку «Отправить» не нашёл, нажмите сами."
     }
 

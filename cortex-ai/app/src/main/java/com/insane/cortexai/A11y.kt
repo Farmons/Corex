@@ -104,6 +104,37 @@ object A11y {
         return tapPoint(rc.exactCenterX(), rc.exactCenterY())
     }
 
+    /** Нажать элемент с текстом, пропуская поля ввода (чтобы не попасть в строку поиска). */
+    fun clickItem(label: String): Boolean {
+        val r = root() ?: return false
+        val l = Tx.lc(label).trim()
+        if (l.isEmpty()) return false
+        var best: AccessibilityNodeInfo? = null
+        var bs = 0
+        each(r) { n ->
+            if (n.isVisibleToUser && !n.isEditable) {
+                for (x in listOf(n.text?.toString(), n.contentDescription?.toString())) {
+                    if (x.isNullOrBlank()) continue
+                    val cl = Tx.lc(x)
+                    val s = if (cl == l) 3 else if (cl.startsWith(l)) 2 else if (cl.contains(l)) 1 else 0
+                    if (s > bs) { best = n; bs = s }
+                }
+            }
+        }
+        val b = best ?: return false
+        return clickNode(b)
+    }
+
+    fun waitItem(label: String, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (Assistant.cancelFlag) return false
+            if (clickItem(label)) return true
+            Thread.sleep(120)
+        }
+        return false
+    }
+
     fun clickLabel(label: String): Boolean {
         val n = find(label) ?: return false
         return clickNode(n)

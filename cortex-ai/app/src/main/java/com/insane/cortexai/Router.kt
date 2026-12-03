@@ -32,6 +32,7 @@ object Router {
         pendingAnswer(t)?.let { return it }
         if (scn) tryAlias(t)?.let { return it }
         if (scn) tryChain(t)?.let { return it }
+        tryOpenChat(t)?.let { return it }
         tryTools(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
         return tryMemory(text, lc, t) ?: tryIsland(t) ?: (if (scn) tryScenario(t) else null) ?: tryLists(text, lc, t) ?: tryReminder(t)
@@ -405,6 +406,19 @@ object Router {
 
     private val SAME = rx("^(?:тоже самое|то же самое|то же|тоже|это же|такое же|такое же сообщение|то же сообщение|его же)$")
     private val VERB = "(?:открой|отправь|напиши|передай|выйди|закрой|вернись|запусти|включи|выключи|позвони|набери|поставь|сделай|скажи|зайди|перейди)"
+
+    /** «Открой макс с чатом назар», «открой чат с олей в телеграме», «зайди в переписку с мамой». */
+    private fun tryOpenChat(t: String): Reply? {
+        val m = rx("^(?:открой|зайди в|перейди в|покажи)\\s+(?:(\\S+)\\s+)?(?:(?:с|в|на)\\s+)?(?:чат|переписк|диалог)[а-я]*\\s+(?:с\\s+|со\\s+)?(.+?)(?:\\s+(?:в|через)\\s+(\\S+))?$").find(t) ?: return null
+        val pre = m.groupValues[1]
+        val appWord = m.groupValues[3].ifBlank { pre }
+        val app = messengerOf(appWord) ?: (if (pre.isNotBlank() && messengerOf(pre) == null) return null else Act.defaultMessenger())
+        if (app == "sms") return null
+        val who = m.groupValues[2].trim()
+        if (who.isBlank()) return null
+        Island.show("Открываю чат…", -1, true)
+        return Reply(Act.openChat(app, who))
+    }
 
     /** Цепочка действий: «открой макс и отправь маме спокойной ночи, затем открой чат с олей и отправь то же самое». */
     private fun tryChain(t: String): Reply? {
