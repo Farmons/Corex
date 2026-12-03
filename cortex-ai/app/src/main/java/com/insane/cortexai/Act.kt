@@ -150,6 +150,13 @@ object Act {
         return if (bs >= 60) best else null
     }
 
+    /** Только без ИИ: по названию/звучанию или по ранее запомненному ответу ИИ. */
+    fun findAppLocal(q0: String): AppInfo? {
+        findApp(q0)?.let { return it }
+        val cached = Prefs.s("appMap_" + Tx.lc(q0).trim())
+        return if (cached.isNotBlank()) apps().firstOrNull { it.pkg == cached } else null
+    }
+
     /** Найти приложение; если по звучанию не нашлось — спросить ИИ и запомнить ответ (второй раз будет мгновенно). */
     fun findAppSmart(q0: String): AppInfo? {
         findApp(q0)?.let { return it }

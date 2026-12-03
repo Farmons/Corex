@@ -30,7 +30,17 @@ object Router {
         if (t.isEmpty()) return null
         pendingAnswer(t)?.let { return it }
         // Свои команды + простые однозначные команды (музыка, громкость, фонарик, время, будильник, калькулятор) — мгновенно, без ИИ
-        return tryAlias(t) ?: tryScenario(t) ?: tryMedia(t) ?: tryVolume(t) ?: tryTorch(t) ?: tryTime(t) ?: tryInfo(t) ?: tryCalc(t)
+        return tryAlias(t) ?: tryScenario(t) ?: tryMedia(t) ?: tryVolume(t) ?: tryTorch(t) ?: tryTime(t) ?: tryInfo(t) ?: tryCalc(t) ?: tryOpenFast(t)
+    }
+
+    /** «Открой ютуб» — если приложение точно нашлось без ИИ, открываем мгновенно (составные просьбы остаются ИИ). */
+    private fun tryOpenFast(t: String): Reply? {
+        val m = rx("^(?:открой|запусти|открыть|зайди в)\\s+(?:приложение\\s+)?(.+)$").find(t) ?: return null
+        val q = m.groupValues[1].trim()
+        if (rx("(?:^|\\s)(?:и|а|затем|потом|после|чтобы|где|там)(?:\\s|$)|чат|переписк|диалог|сайт|ссылк|настройк|файл|фото|видео|канал|групп").containsMatchIn(q)) return null
+        if (q.split(' ').size > 4) return null
+        val a = Act.findAppLocal(pron(q)) ?: return null
+        return Reply(Act.openApp(a.label))
     }
 
     fun route(text0: String, scn: Boolean = true): Reply? {

@@ -7,7 +7,13 @@ import org.json.JSONObject
 object Agent {
     private fun p(type: String, desc: String): JSONObject = JSONObject().put("type", type).put("description", desc)
 
+    /** Инструменты только для чтения: после них ИИ всё равно нужно продолжить. */
+    private val READ_ONLY = setOf("read_screen", "read_device", "read_location", "read_clipboard", "read_media", "file_search", "search_apps")
+
     private fun fn(name: String, desc: String, props: JSONObject = JSONObject(), req: List<String> = emptyList()): JSONObject {
+        // «done» — ИИ сразу помечает последнее действие, и мы не ждём от него ещё одного ответа (в 2 раза быстрее)
+        if (name !in READ_ONLY) props.put("done", JSONObject().put("type", "boolean")
+            .put("description", "true, если этим действием задача пользователя полностью выполнена и больше ничего делать не нужно"))
         val params = JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(req))
         return JSONObject().put("type", "function")
             .put("function", JSONObject().put("name", name).put("description", desc).put("parameters", params))
@@ -246,6 +252,8 @@ object Agent {
             val calls = msg.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) return Ai.text(msg).ifBlank { "Готово." }
             msgs.put(msg)
+            var allDone = true
+            var lastRes = ""
             for (k in 0 until calls.length()) {
                 val call = calls.getJSONObject(k)
                 val f = call.getJSONObject("function")
@@ -258,7 +266,12 @@ object Agent {
                 val res = if (cnt > 2 && name != "read_screen") "Повтор заблокирован: это же действие уже выполнялось дважды. Измените подход или завершите задачу." else exec(name, args)
                 msgs.put(JSONObject().put("role", "tool").put("tool_call_id", call.optString("id")).put("content", res.take(3500)))
                 if (Assistant.cancelFlag) return "Остановлено."
+                val ok = !res.startsWith("Не ") && !res.startsWith("Ошибка") && !res.startsWith("Повтор") && !res.startsWith("Телефон заблокирован")
+                if (!args.optBoolean("done", false) || !ok || name in READ_ONLY) allDone = false
+                lastRes = res.substringBefore("\nЭкран:").trim()
             }
+            // ИИ сам сказал, что это был последний шаг, и всё прошло успешно — отвечаем сразу, без ещё одного запроса
+            if (allDone && lastRes.isNotBlank()) return lastRes
         }
         return "Достигнут лимит шагов (80). Могу продолжить, если напишете «продолжи»."
     }
