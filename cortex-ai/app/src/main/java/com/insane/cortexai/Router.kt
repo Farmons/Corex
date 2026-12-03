@@ -334,15 +334,23 @@ object Router {
         "telegram" -> "Telegram"; "whatsapp" -> "WhatsApp"; "viber" -> "Viber"; "discord" -> "Discord"; else -> "VK"
     }
 
-    private fun quickSend(name: String, body: String): Reply {
-        val app = Prefs.s("lastMsgApp")
-        if (app.isNotBlank()) {
-            val q = "Отправить $name в ${appTitle(app)}: «$body»?"
-            return Reply(q, Confirm(q) { Act.messenger(app, name, body) })
-        }
-        val n = Act.numberOf(name) ?: return Reply(
+    private fun quickSend(name: String, body0: String): Reply {
+        val body = body0.trim().replaceFirstChar { it.uppercaseChar() }
+        val c = Act.bestContact(name) ?: return Reply(
             if (!Act.granted(Manifest.permission.READ_CONTACTS)) "Нужен доступ к контактам (Настройки → Разрешения)." else "Контакт «$name» не найден.")
-        return Reply(Act.smsDraft(n, body))
+        val app = Act.defaultMessenger()
+        if (app == "sms") return Reply(Act.smsDraft(c.second, body))
+        return sendNow(app, c.first, body)
+    }
+
+    /** Отправка без лишних вопросов (или с подтверждением, если оно включено в настройках). */
+    private fun sendNow(app: String, contact: String, body: String): Reply {
+        if (Prefs.msgConfirm) {
+            val q = "Отправить $contact в ${appTitle(app)}: «$body»?"
+            return Reply(q, Confirm(q) { Act.messenger(app, contact, body) })
+        }
+        Island.show("Пишу $contact…", -1, true)
+        return Reply(Act.messenger(app, contact, body))
     }
 
     private fun tryCalls(text: String, lc: String, t: String): Reply? {
@@ -366,8 +374,8 @@ object Router {
             val contact = ms.groupValues[1].trim()
             val app = msgApp(ms.groupValues[2])
             val body = text.substring(ms.groups[3]!!.range.first).trim()
-            val q = "Отправить $contact в ${appTitle(app)}: «$body»?"
-            return Reply(q, Confirm(q) { Prefs.put("lastMsgApp", app); Act.messenger(app, contact, body) })
+            Prefs.msgApp = app
+            return sendNow(app, Act.bestContact(contact)?.first ?: contact, body.replaceFirstChar { it.uppercaseChar() })
         }
 
         val qm = rx("^(?:скажи|передай|напиши|отправь)\\s+(привет|спасибо)\\s+(\\S+)\\s*$").find(lc)
@@ -380,9 +388,14 @@ object Router {
 
         val skip = setOf("текст", "пост", "письмо", "план", "сценарий", "историю", "статью", "код", "стих", "программу", "рассказ",
             "сообщение", "ответ", "заметку", "список", "речь", "резюме", "отзыв", "поздравление")
-        val who = rx("^(?:напиши|отправь|написать)\\s+(\\S+)\\s+(.+)").find(t)
+        val who = rx("^(?:напиши|отправь|написать|передай|скажи)\\s+(\\S+)\\s+(.+)").find(t)
         if (who != null && who.groupValues[1] !in skip && Act.contacts(who.groupValues[1]).isNotEmpty()) {
-            return Reply("В каком мессенджере написать «${who.groupValues[1]}»? Скажите, например: «Напиши ${who.groupValues[1]} в Telegram, что ${who.groupValues[2]}» или «Напиши смс ${who.groupValues[1]}, что …».")
+            // «Отправь маме доброе утро и хорошего дня» → сразу открываем чат с Мамой и отправляем текст
+            val raw = text.trim().split(rx("\\s+"), 3)
+            var body = if (raw.size >= 3) raw[2] else who.groupValues[2]
+            body = body.replace(rx("^(?:[,:]\\s*)?(?:что\\s+)?"), "").trim()
+            if (body.isBlank()) return Reply("Что написать?")
+            return quickSend(who.groupValues[1], body)
         }
 
         val ci = rx("^(?:найди контакт|покажи номер|какой номер у|какой номер|номер телефона)\\s+(.+)").find(t)

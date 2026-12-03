@@ -151,10 +151,13 @@ object Act {
             .sortedByDescending { it.second }.take(8).map { it.first.label + " (" + it.first.pkg + ")" }
     }
 
+    @Volatile var lastPkg: String? = null
+
     fun openApp(q: String): String {
         val a = findApp(q) ?: return "Не нашёл приложение «$q»."
         val i = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return "Не могу открыть ${a.label}."
         lastApp = a.label
+        lastPkg = a.pkg
         return if (launch(i)) "Открываю ${a.label}." else "Не удалось открыть ${a.label} (Android блокирует запуск из фона — откройте CORTEX и повторите)."
     }
 
@@ -166,7 +169,7 @@ object Act {
         else launch(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         val target = a?.pkg ?: now
         if (target != null && target != ctx.packageName) {
-            Thread.sleep(700)
+            Thread.sleep(250)
             try { ctx.getSystemService(ActivityManager::class.java).killBackgroundProcesses(target) } catch (e: Exception) { }
         }
         return "Закрыл" + (if (a != null) " ${a.label}" else " приложение") + " (свернул и завершил фон)."
@@ -385,11 +388,11 @@ object Act {
         val name = toggleName(kind)
         if (on == null || kind == "vpn") return "Открыл настройки: $name."
         if (!A11y.on()) return "Открыл настройки: $name. Переключите вручную (или включите службу CORTEX — тогда переключу сам)."
-        Thread.sleep(1400)
+        A11y.waitCheckable(2500)
         val label = when (kind) { "data" -> "Мобильн"; "wifi" -> null; else -> null }
         val r = A11y.setSwitch(label, on)
         if (r == "ok" || r == "same") {
-            Thread.sleep(500)
+            Thread.sleep(200)
             A11y.global(AccessibilityService.GLOBAL_ACTION_BACK)
             return (if (on) "Включил: " else "Выключил: ") + name + "."
         }
@@ -519,6 +522,28 @@ object Act {
         return out.distinctBy { it.first + it.second.filter { ch -> ch.isDigit() } }
     }
 
+    /** Лучший контакт по имени в любом падеже: «маме» → «Мама». */
+    fun bestContact(q: String): Pair<String, String>? {
+        val f = contacts(q)
+        if (f.isEmpty()) return null
+        val l = Tx.lc(q).trim()
+        val stem = if (l.length >= 4) l.dropLast(1) else l
+        return f.firstOrNull { Tx.lc(it.first) == l }
+            ?: f.filter { Tx.lc(it.first).startsWith(stem) }.minByOrNull { it.first.length }
+            ?: f.minByOrNull { it.first.length }
+    }
+
+    /** Мессенджер для быстрых сообщений: выбранный в настройках/последний, иначе первый установленный. */
+    fun defaultMessenger(): String {
+        val saved = Prefs.msgApp
+        if (saved.isNotBlank() && saved != "sms") return saved
+        if (saved == "sms") return "sms"
+        val all = apps()
+        for ((key, id) in listOf("telegram" to "telegram", "whatsapp" to "whatsapp", "vkontakte" to "vk", "viber" to "viber"))
+            if (all.any { it.pkg.lowercase().contains(key) }) return id
+        return "sms"
+    }
+
     fun numberOf(target: String): String? {
         if (target.count { it.isLetter() } == 0 && target.count { it.isDigit() } >= 3) return target.filter { it.isDigit() || it == '+' }
         return contacts(target).firstOrNull()?.second
@@ -570,7 +595,8 @@ object Act {
     }
 
     // ───────────── сообщения в мессенджерах ─────────────
-    fun messenger(app: String, contact: String, text: String): String {
+    fun messenger(app: String, contact0: String, text: String): String {
+        val contact = bestContact(contact0)?.first ?: contact0
         val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; else -> app }
         val a = apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
         if (a == null && app != "whatsapp") return "Не нашёл приложение для «$app»."
@@ -588,12 +614,13 @@ object Act {
             if (a != null) i.setPackage(a.pkg)
             started = launch(i)
             if (started && A11y.on()) {
-                if (A11y.waitFor(contact, 6000)) { A11y.clickLabel(contact); Thread.sleep(900) }
+                val who = if (A11y.waitFor(contact, 5000)) contact else if (contact != contact0 && A11y.waitFor(contact0, 800)) contact0 else null
+                if (who != null) { A11y.clickLabel(who); A11y.waitAny(listOf("Отправить", "Send"), 2500) }
             }
         }
         if (!started) return "Не удалось открыть чат."
         if (!A11y.on()) return "Открыл переписку с текстом — нажмите «Отправить» сами."
-        Thread.sleep(1800)
+        A11y.waitAny(listOf("Отправить", "Send"), 3500)
         val sent = A11y.clickLabel("Отправить") || A11y.clickLabel("Send")
         return if (sent) "Отправил сообщение: «$text» ($contact)." else "Открыл переписку с текстом — кнопку «Отправить» не нашёл, нажмите сами."
     }

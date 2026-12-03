@@ -88,6 +88,8 @@ object Prefs {
     var tokOut by PI("tokOut", 0)
     var tokLast by PS("tokLast", "")
     var speak by PB("speak", false)
+    var msgApp by PS("lastMsgApp", "")
+    var msgConfirm by PB("msgConfirm", false)
     var wake by PB("wake", false)
     var wakeTwoStep by PB("wakeTwoStep", false)
     var voiceLang by PS("voiceLang", "ru")

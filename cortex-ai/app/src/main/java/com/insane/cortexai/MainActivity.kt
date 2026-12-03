@@ -96,6 +96,7 @@ class MainActivity : Activity(), Ui {
 
     override fun onResume() {
         super.onResume()
+        Ai.warm()
         if (cur >= 0) screens[cur].onShow()
         if (Prefs.islandMode == 0) Island.idle()
         if (Prefs.wake && !Voice.running && Voice.hasModel() && Act.granted(Manifest.permission.RECORD_AUDIO)) VoiceCtl.start(this)

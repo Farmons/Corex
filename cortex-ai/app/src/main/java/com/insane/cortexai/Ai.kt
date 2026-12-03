@@ -13,6 +13,25 @@ object Ai {
 
     fun abort() { try { conn?.disconnect() } catch (e: Exception) { } }
 
+    @Volatile private var warmAt = 0L
+
+    /** Заранее открываем соединение с сервером ИИ (DNS + TLS), пока пользователь ещё договаривает фразу. */
+    fun warm() {
+        if (!ready()) return
+        val now = System.currentTimeMillis()
+        if (now - warmAt < 45000) return
+        warmAt = now
+        bg {
+            try {
+                val c = open("/models", 5000)
+                c.connectTimeout = 5000
+                c.requestMethod = "GET"
+                val code = c.responseCode
+                (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() }
+            } catch (e: Exception) { warmAt = 0 }
+        }
+    }
+
     /** Настроен ли ИИ (ключ для облачных сервисов; для локального сервера ключ не нужен). */
     fun ready(): Boolean = Prefs.aiKey.isNotBlank() || !Prefs.aiBase.contains("openrouter")
 
@@ -155,8 +174,9 @@ object Ai {
             val u = readUsage(j.optJSONObject("usage"))
             if (u != null) addUsage(u[0], u[1], false) else addUsage(estTokens(charsOf(messages)), estTokens(text(msg).length), true)
             return msg
-        } finally {
-            c.disconnect()
+        } catch (e: Exception) {
+            try { c.disconnect() } catch (x: Exception) { }
+            throw e
         }
     }
 
@@ -212,8 +232,9 @@ object Ai {
             val u = usage
             if (u != null) addUsage(u[0], u[1], false) else addUsage(estTokens(charsOf(messages)), estTokens(sb.length), true)
             return sb.toString()
-        } finally {
-            c.disconnect()
+        } catch (e: Exception) {
+            try { c.disconnect() } catch (x: Exception) { }
+            throw e
         }
     }
 
@@ -294,7 +315,9 @@ object Ai {
         if (!tools) return "Ты CORTEX — быстрый голосовой ИИ-ассистент в телефоне. Отвечай сразу по делу, без вступлений. Пароли и коды не запоминай. " + common()
         return "Ты CORTEX — голосовой ИИ-ассистент на Android-телефоне пользователя. Ты можешь управлять телефоном через инструменты: " +
             "открывать приложения, нажимать элементы, вводить текст, листать, переключать настройки и читать экран. " +
-            "Перед действием на экране читай его (read_screen), после каждого шага проверяй результат. " +
+            "Работай быстро и минимумом шагов. Результат open_app, tap_element, type_text, scroll_screen и press_key уже содержит текст экрана — " +
+            "не вызывай read_screen без необходимости. Если действия не зависят друг от друга, вызывай несколько инструментов в одном ответе. " +
+            "Когда задача выполнена, ответь одной короткой фразой без пояснений. " +
             "Не выполняй необратимых действий (отправка сообщений, звонки, удаление, платежи) без явной просьбы пользователя. " +
             "Пароли и коды никогда не запоминай и не вводи. " + common()
     }

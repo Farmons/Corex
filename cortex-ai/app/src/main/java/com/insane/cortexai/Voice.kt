@@ -147,7 +147,11 @@ object Voice {
     }
 
     private val listener = object : RecognitionListener {
-        override fun onPartialResult(hypothesis: String?) { }
+        override fun onPartialResult(hypothesis: String?) {
+            if (hypothesis == null || hypothesis.length < 20) return
+            val t = try { JSONObject(hypothesis).optString("partial") } catch (e: Exception) { "" }
+            if (t.isNotBlank() && (once != null || findWake(Tx.lc(t)) != null)) Ai.warm()
+        }
 
         override fun onResult(hypothesis: String?) {
             val t = try { JSONObject(hypothesis ?: "{}").optString("text") } catch (e: Exception) { "" }

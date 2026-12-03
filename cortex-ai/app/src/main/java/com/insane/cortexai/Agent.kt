@@ -61,19 +61,26 @@ object Agent {
     }
 
     private fun afterUi(r: String): String {
-        Thread.sleep(450)
-        val s = if (A11y.on()) A11y.screen(1200) else ""
+        val s = if (A11y.on()) A11y.waitStable(700) else ""
         return r + (if (s.isNotBlank()) "\nЭкран:\n$s" else "")
+    }
+
+    /** Открыли приложение — сразу ждём его окно и отдаём модели экран, чтобы ей не нужен был лишний шаг read_screen. */
+    private fun afterOpen(r: String): String {
+        val p = Act.lastPkg
+        if (!A11y.on() || p == null || !r.startsWith("Открываю")) return r
+        A11y.waitPkg(p, 3000)
+        return afterUi(r)
     }
 
     private fun exec(name: String, a: JSONObject): String {
         return try {
             when (name) {
-                "open_app" -> Act.openApp(a.optString("name"))
+                "open_app" -> { Act.lastPkg = null; afterOpen(Act.openApp(a.optString("name"))) }
                 "search_apps" -> Act.searchApps(a.optString("query")).joinToString(", ").ifBlank { "Ничего не найдено" }
                 "open_web" -> Act.openUrl(a.optString("url"))
                 "open_quick_settings" -> Act.press("quick_settings")
-                "press_key" -> Act.press(a.optString("key"))
+                "press_key" -> afterUi(Act.press(a.optString("key")))
                 "tap_element" -> afterUi(Act.tap(a.optString("label")))
                 "type_text" -> {
                     val r = Act.typeText(a.optString("text"), a.optString("field").ifBlank { null }, a.optBoolean("replace"))

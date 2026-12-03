@@ -129,7 +129,7 @@ object A11y {
         p.moveTo(x, y)
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, dur)).build()
         val ok = s.dispatchGesture(g, null, null)
-        Thread.sleep(dur + 120)
+        Thread.sleep(dur + 40)
         return ok
     }
 
@@ -140,7 +140,7 @@ object A11y {
         p.lineTo(x2, y2)
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, dur)).build()
         val ok = s.dispatchGesture(g, null, null)
-        Thread.sleep(dur + 150)
+        Thread.sleep(dur + 60)
         return ok
     }
 
@@ -232,8 +232,55 @@ object A11y {
         while (System.currentTimeMillis() < end) {
             if (find(label) != null) return true
             if (Assistant.cancelFlag) return false
-            Thread.sleep(300)
+            Thread.sleep(80)
         }
         return false
+    }
+
+    /** Ждём, пока появится любая из подписей. */
+    fun waitAny(labels: List<String>, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (labels.any { find(it) != null }) return true
+            if (Assistant.cancelFlag) return false
+            Thread.sleep(80)
+        }
+        return false
+    }
+
+    /** Ждём, пока на переднем плане окажется нужное приложение. */
+    fun waitPkg(pkg: String, ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (pkg() == pkg) return true
+            if (Assistant.cancelFlag) return false
+            Thread.sleep(60)
+        }
+        return false
+    }
+
+    /** Ждём на экране переключатель (экран настроек открылся). */
+    fun waitCheckable(ms: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (firstCheckable(root()) != null) return true
+            if (Assistant.cancelFlag) return false
+            Thread.sleep(80)
+        }
+        return false
+    }
+
+    /** Ждём, пока экран перестанет меняться (вместо фиксированной паузы). */
+    fun waitStable(maxMs: Long): String {
+        val end = System.currentTimeMillis() + maxMs
+        Thread.sleep(120)
+        var prev = screen(1200)
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(100)
+            val cur = screen(1200)
+            if (cur == prev && cur.isNotBlank()) return cur
+            prev = cur
+        }
+        return prev
     }
 }
