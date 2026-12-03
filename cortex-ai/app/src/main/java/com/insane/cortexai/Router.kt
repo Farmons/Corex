@@ -446,9 +446,25 @@ object Router {
         // «напиши маме привет» — это другому человеку, пусть обработает обычная команда
         if (w.size == 2 && w[0] !in setOf("привет", "пока", "спасибо", "ок", "окей", "да", "нет") && Act.contacts(w[0]).isNotEmpty()) return null
         if (SAME.matches(rest)) rest = lastHere
+        rest = wordToSymbol(rest)
         if (rest.isBlank()) return Reply("Что написать?")
         lastHere = rest
-        return Reply(Act.sendHere(rest.replaceFirstChar { it.uppercaseChar() }))
+        return Reply(Act.sendHere(if (rest.length <= 2) rest else rest.replaceFirstChar { it.uppercaseChar() }))
+    }
+
+    private val OPEN_CHAT = rx("^(?:открой|зайди в|перейди в|покажи)\\s+(?:(\\S+)\\s+)?(?:(?:с|в|на)\\s+)?(?:чат|переписк|диалог|групп|канал)[а-я]*\\s+(?:с\\s+|со\\s+)?(.+?)(?:\\s+(?:в|через)\\s+(\\S+))?$")
+
+    /** «точку» → «.», «смайлик» → «🙂» и т.п. — когда просят отправить знак, а не слово. */
+    private fun wordToSymbol(s: String): String = when (s.trim().lowercase()) {
+        "точку", "точка" -> "."
+        "запятую", "запятая" -> ","
+        "плюс", "плюсик" -> "+"
+        "вопрос", "знак вопроса", "вопросительный знак" -> "?"
+        "восклицательный знак" -> "!"
+        "лайк", "палец вверх" -> "👍"
+        "смайлик", "улыбку", "смайл" -> "🙂"
+        "сердечко", "сердце" -> "❤️"
+        else -> s.trim()
     }
 
     /** «Открой макс с чатом назар», «открой чат с олей в телеграме», «зайди в переписку с мамой». */
@@ -473,11 +489,26 @@ object Router {
         var app: String? = null
         var target: String? = null
         var lastBody = ""
+        var chatOpen = false
         val out = ArrayList<String>()
         for (p0 in parts) {
             if (Assistant.cancelFlag) { out.add("Остановлено."); break }
             val p = p0.replace(rx("^(?:выйди|вернись(?:\\s+назад)?|назад|закрой чат)\\s+(?=$VERB(?:\\s|$))"), "").trim()
             if (rx("^(?:выйди|назад|вернись|закрой)(?:\\s+(?:из\\s+)?(?:чата|чат|назад|оттуда))?$").matches(p)) continue
+            // «открой чат картинки в телеграм» / «открой макс с чатом назар» — открываем чат сразу, дальше пишем прямо в него
+            val oc = OPEN_CHAT.find(p)
+            if (oc != null) {
+                val pre = oc.groupValues[1]
+                val a2 = messengerOf(oc.groupValues[3].ifBlank { pre }) ?: app ?: Act.defaultMessenger()
+                if (a2 != "sms" && (pre.isBlank() || messengerOf(pre) != null)) {
+                    app = a2
+                    val r = Act.openChat(a2, oc.groupValues[2].trim())
+                    out.add(r)
+                    chatOpen = r.startsWith("Открыл чат") || r.startsWith("Чат с")
+                    target = null
+                    continue
+                }
+            }
             val op = rx("^(?:открой|запусти|зайди в|перейди в)\\s+(?:приложение\\s+)?(.+)$").find(p)
             if (op != null) {
                 val what = op.groupValues[1].trim()
@@ -493,6 +524,17 @@ object Router {
                 var rest = snd.groupValues[1].trim()
                 val inApp = rx("\\s+(?:в|через)\\s+(telegram|телеграм\\S*|телег\\S*|whatsapp|ватсап\\S*|вотсап|вацап|viber|вайбер|max|макс\\S*|vk|вк)(?=\\s|$)").find(rest)
                 if (inApp != null) { messengerOf(inApp.groupValues[1])?.let { app = it }; rest = rest.removeRange(inApp.range).trim() }
+                // Чат уже открыт — пишем прямо в него («отправь точку», «напиши привет»)
+                val w0 = rest.split(' ', limit = 2)
+                val toOther = w0.size == 2 && w0[0] !in setOf("привет", "пока", "спасибо", "ок", "окей", "да", "нет") && Act.contacts(w0[0]).isNotEmpty()
+                if (target == null && !toOther && (chatOpen || Act.inMessengerChat())) {
+                    var b = if (SAME.matches(rest)) lastBody else rest.replace(rx("^(?:что\\s+)"), "")
+                    b = wordToSymbol(b)
+                    if (b.isBlank()) { out.add("Что написать?"); continue }
+                    out.add(Act.sendHere(if (b.length == 1) b else b.replaceFirstChar { it.uppercaseChar() }))
+                    lastBody = b
+                    continue
+                }
                 var who = target
                 var body: String
                 if (SAME.matches(rest)) body = lastBody
@@ -506,10 +548,18 @@ object Router {
                 }
                 body = body.replace(rx("^(?:что\\s+)"), "").trim()
                 if (who.isNullOrBlank() || body.isBlank()) { out.add("Не понял, кому и что отправить: «$p»."); continue }
+                body = wordToSymbol(body)
                 val c = Act.bestContact(who)
-                if (c == null) { out.add("Контакт «$who» не найден."); continue }
                 val a = app ?: Act.defaultMessenger()
-                val text = body.replaceFirstChar { it.uppercaseChar() }
+                val text = if (body.length == 1) body else body.replaceFirstChar { it.uppercaseChar() }
+                // Не контакт из телефона (группа, канал) — пробуем найти чат с таким названием в мессенджере
+                if (c == null) {
+                    if (a == "sms") { out.add("Контакт «$who» не найден."); continue }
+                    out.add(Act.messenger(a, who.replaceFirstChar { it.uppercaseChar() }, text))
+                    lastBody = body
+                    target = null
+                    continue
+                }
                 Island.show("Пишу ${c.first}…", -1, true)
                 out.add(if (a == "sms") Act.smsSend(c.second, text, c.first) else Act.messenger(a, c.first, text))
                 lastBody = body
