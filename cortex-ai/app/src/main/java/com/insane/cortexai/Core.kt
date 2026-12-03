@@ -285,8 +285,36 @@ object Tx {
         'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d", 'е' to "e", 'ж' to "zh", 'з' to "z", 'и' to "i",
         'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n", 'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s",
         'т' to "t", 'у' to "u", 'ф' to "f", 'х' to "h", 'ц' to "c", 'ч' to "ch", 'ш' to "sh", 'щ' to "sh", 'ъ' to "",
-        'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya"
+        'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya", 'ё' to "e"
     )
+
+    /**
+     * «Звучание» слова латиницей: «ютуб» и «YouTube», «твич» и «Twitch», «роблокс» и «Roblox» дают одинаковый результат.
+     * Русская речь распознаётся кириллицей, а приложения часто подписаны по-английски — так их можно сравнить.
+     */
+    fun phon(s0: String): String {
+        var s = translit(s0.lowercase()).replace(rx("[^a-z]"), "")
+        for ((a, b) in listOf("dzh" to "j", "dj" to "j", "zh" to "j", "tch" to "c", "ch" to "c", "sch" to "s", "sh" to "s",
+                "ph" to "f", "th" to "t", "ck" to "k", "kh" to "h", "x" to "ks", "q" to "k", "w" to "v", "z" to "s"))
+            s = s.replace(a, b)
+        s = s.replace(rx("g(?=[eiy])"), "j").replace(rx("c(?=[eiy])"), "s").replace("c", "k")
+        s = s.replace(rx("(?<=[^aeiouy])h"), "").replace(rx("^h"), "")
+        s = s.replace(rx("[aeiouy]+"), "a").replace(rx("(.)\\1+"), "$1")
+        return s
+    }
+
+    /** Насколько похоже звучат запрос и название: 74 — одинаково, 72 — начинается так же, 66 — почти, 0 — нет. */
+    fun soundsLike(q: String, label: String): Int {
+        val pq = phon(q)
+        val pl = phon(label)
+        if (pq.length < 3) return 0
+        if (pl == pq) return 74
+        if (pl.startsWith(pq) || pl.contains(pq)) return 72
+        val tol = if (pq.length >= 7) pq.length / 3 else Math.max(1, pq.length / 4)
+        var best = lev(pq, pl)
+        for (n in Math.max(1, pq.length - 1)..(pq.length + 2)) best = Math.min(best, lev(pq, pl.take(n)))
+        return if (best <= tol) 66 else 0
+    }
 
     fun translit(s: String): String {
         val sb = StringBuilder()

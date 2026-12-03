@@ -944,7 +944,9 @@ object Router {
         val op = rx("^(?:открой|запусти|открыть|включи|зайди в|перейди в)\\s+(?:приложение\\s+)?(.+)").find(t)
         if (op != null) {
             val q = pron(op.groupValues[1].trim())
-            if (Act.findApp(q) == null && Ai.ready()) return null
+            // Сначала ищем сами (в т.ч. по звучанию и через ИИ-подсказку); только если совсем не нашли — отдаём задачу ИИ целиком
+            val found = if (t.startsWith("включи")) Act.findApp(q) else Act.findAppSmart(q)
+            if (found == null) return if (Ai.ready()) null else Reply("Не нашёл приложение «$q».")
             return Reply(Act.openApp(q))
         }
         return null

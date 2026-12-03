@@ -89,6 +89,12 @@ object Act {
         listOf("хром", "chrome", "браузер") to listOf("chrome", "хром", "браузер", "browser"),
         listOf("яндекс") to listOf("яндекс", "yandex"),
         listOf("макс", "max") to listOf("max", "макс"),
+        listOf("чат джипити", "чатджипити", "чат гпт", "чатгпт", "гпт", "джипити") to listOf("chatgpt"),
+        listOf("мобла", "млбб", "мобайл", "мобайл легенд", "мобайл легендс") to listOf("mobile legends"),
+        listOf("плей маркет", "плеймаркет", "гугл плей", "маркет") to listOf("play маркет", "play store", "google play"),
+        listOf("гугл") to listOf("google"),
+        listOf("ютуб музыка", "ютуб мьюзик") to listOf("youtube music"),
+        listOf("яндекс музыка") to listOf("яндекс музыка", "yandex music"),
         listOf("камера", "камеру") to listOf("camera", "камера"),
         listOf("галерея", "галерею") to listOf("gallery", "галерея", "photos", "фото"),
         listOf("настройки") to listOf("settings", "настройки"),
@@ -114,7 +120,7 @@ object Act {
                     val ll = Tx.translit(lab)
                     if (tl.length >= 4 && ll.contains(tl)) 68
                     else if (tl.length >= 4 && Tx.lev(tl, ll) <= tl.length / 4) 65
-                    else 0
+                    else Tx.soundsLike(k, label0)
                 }
             }
             if (s > best) best = s
@@ -144,6 +150,31 @@ object Act {
         return if (bs >= 60) best else null
     }
 
+    /** Найти приложение; если по звучанию не нашлось — спросить ИИ и запомнить ответ (второй раз будет мгновенно). */
+    fun findAppSmart(q0: String): AppInfo? {
+        findApp(q0)?.let { return it }
+        val q = Tx.lc(q0).trim()
+        if (q.length < 2) return null
+        val cached = Prefs.s("appMap_$q")
+        if (cached.isNotBlank()) apps().firstOrNull { it.pkg == cached }?.let { return it }
+        if (!Ai.ready()) return null
+        Island.show("Ищу приложение «$q0»…", -1, true)
+        return try {
+            val list = apps().filter { it.user || it.label.length <= 30 }.joinToString("\n") { it.label }
+            val ans = Ai.ask(
+                "Пользователь назвал приложение голосом по-русски; английские названия он мог произнести русскими буквами " +
+                    "(«ютуб» = YouTube, «твич» = Twitch, «мобла» = Mobile Legends). Выбери из списка установленных приложений то, " +
+                    "которое он имел в виду. Ответь ТОЛЬКО точным названием из списка, без кавычек и пояснений. Если ничего не подходит — ответь NONE.",
+                "Запрос: $q0\n\nСписок приложений:\n$list").trim().trim('"', '«', '»', '.', ' ')
+            if (ans.isBlank() || ans.equals("NONE", true)) null
+            else {
+                val a = apps().firstOrNull { it.label.equals(ans, true) } ?: apps().firstOrNull { Tx.lc(it.label).contains(Tx.lc(ans)) }
+                if (a != null) Prefs.put("appMap_$q", a.pkg)
+                a
+            }
+        } catch (e: Exception) { null }
+    }
+
     fun searchApps(q0: String): List<String> {
         val q = Tx.lc(q0).trim()
         val keys = keysFor(q)
@@ -154,7 +185,7 @@ object Act {
     @Volatile var lastPkg: String? = null
 
     fun openApp(q: String): String {
-        val a = findApp(q) ?: return "Не нашёл приложение «$q»."
+        val a = findAppSmart(q) ?: return "Не нашёл приложение «$q»."
         if (!Lock.ensure()) return Lock.deferCurrent()
         val i = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return "Не могу открыть ${a.label}."
         lastApp = a.label
