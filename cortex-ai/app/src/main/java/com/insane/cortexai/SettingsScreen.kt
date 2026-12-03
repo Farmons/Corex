@@ -25,7 +25,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         r.setBackgroundColor(C.bg)
         val head = hbox()
         head.setPadding(dp(16), dp(12), dp(12), dp(8))
-        head.addView(tv("Настройки", 20f, C.acc, true), lp(0, WRAP, 1f))
+        head.addView(tv("Настройки", 20f, C.text, true), lp(0, WRAP, 1f))
         r.addView(head, lp())
         body.setPadding(dp(12), 0, dp(12), dp(24))
         r.addView(scroll(body), lp(MATCH, 0, 1f))
@@ -84,7 +84,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         mr.addView(btn("Авто") { Prefs.aiModel = "auto"; Prefs.put("aiAutoPick", ""); fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
         mr.addView(btn("Вручную") { ask("ID модели", "например: deepseek/deepseek-chat", if (Prefs.aiModel == "auto") "" else Prefs.aiModel) { m -> if (m.isNotBlank()) { Prefs.aiModel = m.trim(); fill() } } })
         c1.addView(mr)
-        c1.addView(btn("⚡ Выбрать самую быструю", true) { fastPick() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
+        c1.addView(btn("Выбрать самую быструю", true) { fastPick() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
         c1.addView(tv("Резервная модель: " + (Prefs.aiFallback.ifBlank { "нет" }), 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 10, 0, 4))
         val fr = hbox()
         fr.addView(btn("Из списка") { pickModel(true) }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
@@ -226,7 +226,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
             { Prefs.msgApp }, { Prefs.msgApp = it }))
         c1.addView(switchRow("Спрашивать перед отправкой", "Выключено — сообщение уходит сразу", { Prefs.msgConfirm }, { Prefs.msgConfirm = it }))
         c1.addView(switchRow("Озвучивать ответы", "Читать ответы вслух", { Prefs.speak }, { Prefs.speak = it }))
-        c1.addView(switchRow("Продолжать диалог без нажатий", "После ответа снова слушать (кнопка 🗣 в чате)", { Prefs.contDialog }, { Prefs.contDialog = it }))
+        c1.addView(switchRow("Продолжать диалог без нажатий", "После ответа снова слушать (кнопка «Диалог» в чате)", { Prefs.contDialog }, { Prefs.contDialog = it }))
         c1.addView(switchRow("Команды фонарика", "«Включи фонарик», «посвети», «выключи свет»", { Prefs.flashCmd }, { Prefs.flashCmd = it }))
         c1.addView(choiceRow("Энергопотребление прослушивания", listOf("0" to "Экономный", "1" to "Сбалансированный", "2" to "Максимальный"),
             { Prefs.power.toString() }, { Prefs.power = it.toInt() }))
@@ -303,6 +303,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         l.add(P("Изменение системных настроек", "Яркость, частота экрана, автоповорот",
             { Settings.System.canWrite(act) }) { open(Settings.ACTION_MANAGE_WRITE_SETTINGS, true) })
         l.add(P("Контакты", "Звонки и SMS по имени", { Act.granted(Manifest.permission.READ_CONTACTS) }) { req(Manifest.permission.READ_CONTACTS) })
+        l.add(P("Отправка SMS", "SMS уходят сами, даже на заблокированном экране", { Act.granted(Manifest.permission.SEND_SMS) }) { req(Manifest.permission.SEND_SMS) })
         l.add(P("Ответы на звонки", "«Ответь на звонок», «сбрось»", { Act.granted(Manifest.permission.ANSWER_PHONE_CALLS) }) { req(Manifest.permission.ANSWER_PHONE_CALLS) })
         l.add(P("Геолокация", "«Где я»", { Act.granted(Manifest.permission.ACCESS_FINE_LOCATION) }) { req(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) })
         l.add(P("Фото, видео, аудио", "Поиск и открытие файлов",
@@ -325,7 +326,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
             val ok = try { p.ok() } catch (e: Exception) { false }
             val row = hbox()
             row.setPadding(0, dp(7), 0, dp(7))
-            row.addView(tv(if (ok) "✅" else "⭕", 16f), lp(WRAP, WRAP, 0f, 0, 0, 10, 0))
+            row.addView(tv(if (ok) "Вкл" else "Выкл", 13f, if (ok) C.acc else C.sub, true), lp(WRAP, WRAP, 0f, 0, 0, 10, 0))
             val col = vbox()
             col.addView(tv(p.title, 14f, if (ok) C.text else C.acc, true))
             col.addView(tv(p.sub, 12f, C.sub))
@@ -364,7 +365,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("CORTEX AI 0.2.2 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.3.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)

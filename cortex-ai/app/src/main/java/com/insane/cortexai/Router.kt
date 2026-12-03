@@ -31,6 +31,7 @@ object Router {
         if (t.isEmpty()) return null
         pendingAnswer(t)?.let { return it }
         if (scn) tryAlias(t)?.let { return it }
+        tryTools(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
         return tryMemory(text, lc, t) ?: tryIsland(t) ?: (if (scn) tryScenario(t) else null) ?: tryLists(text, lc, t) ?: tryReminder(t)
             ?: tryTime(t) ?: tryCalls(text, lc, t) ?: tryMedia(t) ?: tryVolume(t) ?: tryScreen(t) ?: tryTorch(t)
@@ -165,6 +166,37 @@ object Router {
     // ───────────── сценарии ─────────────
     /** «Когда я говорю доброе утро — отправь маме доброе утро и хорошего дня» → своя голосовая команда. */
     private fun tryAlias(t: String): Reply? {
+        if (rx("^(?:история(?: команд)?|покажи историю(?: команд)?|что я говорил|последние команды)$").matches(t)) {
+            val h = History.all().take(10)
+            if (h.isEmpty()) return Reply("История пока пустая.")
+            return Reply("Последние команды (полная история — вкладка «Команды»):\n" + h.joinToString("\n") { "• ${History.time(it.at)} — ${it.q}" })
+        }
+        if (rx("^(?:какие|покажи|список)\\s+(?:мои\\s+)?команды по времени").containsMatchIn(t)) {
+            val l = Reminders.timed()
+            return Reply(if (l.isEmpty()) "Команд по времени нет." else
+                "Команды по времени:\n" + l.joinToString("\n") { "• " + Reminders.clock(it.at) + (if (it.repeat == 1) " каждый день" else if (it.repeat == 2) " каждую неделю" else " (" + Reminders.fmt(it.at) + ")") + " — " + it.text.removePrefix(Reminders.CMD) })
+        }
+        // «Каждый день в 8:00 отправь маме доброе утро» → команда по расписанию
+        val tm = rx("^(.+?)\\s+((?:отправь|напиши|передай|скажи|включи|выключи|открой|запусти|позвони|набери|сделай|прибавь|убавь|громкость|яркость)\\s+.+)$").find(t)
+        if (tm != null && !t.startsWith("напомни") && !t.startsWith("когда") && !t.startsWith("если")) {
+            val pre = tm.groupValues[1].replace("каждое утро", "каждый день утром").replace("каждый вечер", "каждый день вечером")
+            val isTime = rx("(?:каждый день|ежедневно|каждую неделю|еженедельно|завтра|послезавтра|сегодня|утром|вечером|(?:^|\\s)в\\s+\\d{1,2})").containsMatchIn(pre) &&
+                rx("^(?:каждый|ежедневно|каждую|еженедельно|завтра|послезавтра|сегодня|утром|вечером|в\\s+\\d|во?\\s)").containsMatchIn(pre)
+            val at = if (isTime) Tx.whenOf(pre) else null
+            if (at != null && Tx.stripTime(pre).isBlank()) {
+                val cmd = tm.groupValues[2].trim()
+                val rep = if (pre.contains("каждый день") || pre.contains("ежедневно")) 1 else if (pre.contains("каждую неделю") || pre.contains("еженедельно")) 2 else 0
+                val err = Reminders.add(Reminders.CMD + cmd, at, rep)
+                if (err != null) return Reply(err)
+                return Reply("Готово: " + (if (rep == 1) "каждый день в " + Reminders.clock(at) else if (rep == 2) "каждую неделю, " + Reminders.fmt(at) else Reminders.fmt(at)) +
+                    " выполню «$cmd». Посмотреть и удалить — вкладка «Команды».")
+            }
+        }
+        if (rx("^(?:мои команды|какие (?:у меня )?(?:есть )?(?:мои )?команды|список (?:моих )?команд|покажи (?:мои )?команды|что ты запомнил из команд)$").matches(t)) {
+            val mine = Scenarios.load().filter { it.steps.size == 1 && it.steps[0].t == "cmd" && it.phrases.isNotEmpty() }
+            if (mine.isEmpty()) return Reply("Своих команд пока нет. Скажите, например: «Когда я говорю доброе утро, отправь маме доброе утро».")
+            return Reply("Ваши команды (вкладка «Команды»):\n" + mine.joinToString("\n") { "• «${it.phrases[0]}» → ${it.steps[0].a}" })
+        }
         val del = rx("^(?:удали|забудь|убери|отмени)\\s+(?:мою\\s+)?(?:команду|фразу)\\s+(.+)$").find(t)
         if (del != null) {
             val ph = del.groupValues[1].trim()
@@ -181,11 +213,11 @@ object Router {
         if (phrase.length < 2 || cmd.isEmpty()) return null
         val list = Scenarios.load()
         list.removeAll { sc -> sc.phrases.any { Tx.numbers(Tx.lc(it)).trim() == phrase } }
-        if (list.size >= Scenarios.MAX_SCN) return Reply("Слишком много сценариев (${Scenarios.MAX_SCN}). Удалите лишние на вкладке «Сценарии».")
+        if (list.size >= Scenarios.MAX_SCN) return Reply("Слишком много сценариев (${Scenarios.MAX_SCN}). Удалите лишние на вкладке «Команды».")
         val name = phrase.replaceFirstChar { it.uppercaseChar() }
         list.add(Scn(name, mutableListOf(phrase), mutableListOf(Step("cmd", cmd))))
         Scenarios.save(list)
-        return Reply("Запомнил. Скажите «Кортекс, $phrase» — и я выполню: «$cmd». Изменить или удалить можно на вкладке «Сценарии» или командой «удали команду $phrase».")
+        return Reply("Запомнил. Скажите «Кортекс, $phrase» — и я выполню: «$cmd». Изменить или удалить можно на вкладке «Команды» или командой «удали команду $phrase».")
     }
 
     private fun tryScenario(t: String): Reply? {
@@ -365,7 +397,7 @@ object Router {
         val c = Act.bestContact(name) ?: return Reply(
             if (!Act.granted(Manifest.permission.READ_CONTACTS)) "Нужен доступ к контактам (Настройки → Разрешения)." else "Контакт «$name» не найден.")
         val app = Act.defaultMessenger()
-        if (app == "sms") return Reply(Act.smsDraft(c.second, body))
+        if (app == "sms") return Reply(Act.smsSend(c.second, body, c.first))
         return sendNow(app, c.first, body)
     }
 
@@ -734,9 +766,25 @@ object Router {
         return Reply((if (open) "Открываю: " else "Нашёл:\n") + items.joinToString("\n") { it.name })
     }
 
+    // ───────────── конвертер и переводчик ─────────────
+    private fun tryTools(t: String): Reply? {
+        Translate.match(t)?.let { (p, l) -> Island.show("Перевожу…", -1, true); return Reply(Translate.run(p, l)) }
+        Conv.fromText(t)?.let { return Reply(it) }
+        if (rx("^(?:сколько будет|посчитай|вычисли|сколько получится)\\s").containsMatchIn(t) || rx("\\d\\s*(?:плюс|минус|умножить|разделить|процент)").containsMatchIn(t)) {
+            Calc.fromText(more(t))?.let { return Reply("= $it") }
+        }
+        return null
+    }
+
+    /** Доп. слова для калькулятора: «корень из 16», «5 в квадрате», «2 в кубе». */
+    private fun more(t: String): String = t
+        .replace(rx("(\\d+(?:[.,]\\d+)?)\\s+в\\s+квадрате"), "($1^2)")
+        .replace(rx("(\\d+(?:[.,]\\d+)?)\\s+в\\s+кубе"), "($1^3)")
+        .replace(rx("(?:квадратный\\s+)?корень\\s+из\\s+(\\d+(?:[.,]\\d+)?)"), "($1^0.5)")
+
     // ───────────── калькулятор ─────────────
     private fun tryCalc(t: String): Reply? {
-        val r = Calc.fromText(t) ?: return null
+        val r = Calc.fromText(more(t)) ?: return null
         return Reply("= $r")
     }
 

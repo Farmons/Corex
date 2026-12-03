@@ -159,7 +159,18 @@ object Voice {
         }
 
         override fun onFinalResult(hypothesis: String?) { }
-        override fun onError(exception: Exception?) { lastError = exception?.message ?: "ошибка распознавания" }
+        override fun onError(exception: Exception?) {
+            lastError = exception?.message ?: "ошибка распознавания"
+            // Микрофон забрал звонок/другое приложение — перезапускаем прослушивание сами
+            bg {
+                stop()
+                for (k in 0 until 20) {
+                    Thread.sleep(3000)
+                    if (running || !Prefs.wake) return@bg
+                    if (start() == null) return@bg
+                }
+            }
+        }
         override fun onTimeout() { }
     }
 

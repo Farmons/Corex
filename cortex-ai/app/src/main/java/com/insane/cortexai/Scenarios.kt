@@ -120,6 +120,7 @@ object Scenarios {
         val errs = validate(s)
         if (errs.isNotEmpty()) return "Ошибка в сценарии: " + errs.first()
         if (!A11y.on() && s.steps.any { it.t != "cmd" && it.t != "open" && it.t != "pause" && it.t != "var" && it.t != "run" }) return Act.NEED_A11Y
+        if (s.steps.any { it.t != "cmd" && it.t != "pause" && it.t != "var" && it.t != "run" } && !Lock.ensure()) return Lock.deferCurrent()
         return exec(s.steps, 0, s.steps.size, depth, vars, s.name) ?: (vars.remove("_out") ?: "Готово.")
     }
 

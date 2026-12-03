@@ -3,6 +3,8 @@ package com.insane.cortexai
 /** Единая точка входа: текст (из чата или голоса) → локальная команда или ИИ → ответ. */
 object Assistant {
     @Volatile var busy = false
+    @Volatile private var busyAt = 0L
+    @Volatile private var lastOut = ""
     @Volatile var cancelFlag = false
     @Volatile var talkLoop = false
 
@@ -11,20 +13,25 @@ object Assistant {
     fun submit(text: String, voice: Boolean = false, addUser: Boolean = true) {
         val t = text.trim()
         if (t.isEmpty()) return
+        if (busy && System.currentTimeMillis() - busyAt > 45000) { cancel(); busy = false }
         if (busy) {
             if (Tx.lc(t).trim(' ', '.', '!') in STOP) cancel()
+            else Island.show("Ещё выполняю прошлую команду… Скажите «стоп», чтобы прервать.", -1, true, 3000)
             return
         }
         if (addUser) ChatStore.add(Msg("user", t))
         busy = true
+        busyAt = System.currentTimeMillis()
         cancelFlag = false
         ChatStore.changed()
+        lastOut = ""
         Runner.exec {
             try {
                 process(t, voice)
             } catch (e: Throwable) {
                 reply("Ошибка: " + (e.message ?: e.toString()), voice, null)
             } finally {
+                try { History.add(t, lastOut) } catch (e: Throwable) { }
                 busy = false
                 ChatStore.changed()
             }
@@ -58,6 +65,7 @@ object Assistant {
     }
 
     private fun process(t: String, voice: Boolean) {
+        Lock.current = t
         val r = Router.route(t)
         if (r != null) {
             reply(r.text, voice, r.confirm)
@@ -99,6 +107,7 @@ object Assistant {
         else if (err != null) m.text = m.text + "\n\n(ответ прерван: $err)"
         ChatStore.save(ChatStore.cur)
         ChatStore.changed()
+        lastOut = m.text
         Island.result(m.text)
         speakIf(m.text, voice, null)
     }
@@ -119,6 +128,7 @@ object Assistant {
     }
 
     fun reply(text: String, voice: Boolean, confirm: Confirm?) {
+        lastOut = if (lastOut.isEmpty()) text else lastOut + " " + text
         val m = Msg("assistant", text)
         m.confirm = confirm
         if (confirm != null) Router.pending = confirm

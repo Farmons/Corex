@@ -14,7 +14,7 @@ class OrganizerScreen(val act: MainActivity) : Screen(act) {
         r.setBackgroundColor(C.bg)
         val head = hbox()
         head.setPadding(dp(16), dp(12), dp(12), dp(8))
-        head.addView(tv("Дела", 20f, C.acc, true), lp(0, WRAP, 1f))
+        head.addView(tv("Дела", 20f, C.text, true), lp(0, WRAP, 1f))
         r.addView(head, lp())
         body.setPadding(dp(12), 0, dp(12), dp(16))
         r.addView(scroll(body), lp(MATCH, 0, 1f))
@@ -35,7 +35,7 @@ class OrganizerScreen(val act: MainActivity) : Screen(act) {
         val add = edt("Например: через 10 минут достать курицу")
         val row = hbox()
         row.addView(add, lp(0, WRAP, 1f))
-        row.addView(btn("＋", true) {
+        row.addView(btn("Добавить", true) {
             val s = add.text.toString().trim()
             if (s.isNotEmpty()) {
                 val r = Router.route("напомни $s")
@@ -55,7 +55,7 @@ class OrganizerScreen(val act: MainActivity) : Screen(act) {
             line.addView(iconBtn("✓") { Reminders.done(r.id); fill() })
             line.addView(iconBtn("⏱") { moveMenu(r) })
             line.addView(iconBtn("✎") { ask("Текст напоминания", "Текст", r.text) { t -> if (t.isNotBlank()) { Reminders.update(r.id, t.trim(), r.at, r.repeat); fill() } } })
-            line.addView(iconBtn("🗑") { Reminders.remove(r.id); fill() })
+            line.addView(iconBtn("Удалить") { Reminders.remove(r.id); fill() })
             c1.addView(line, lp(MATCH, WRAP, 0f, 0, 4, 0, 4))
         }
         gap(c1)
@@ -92,7 +92,7 @@ class OrganizerScreen(val act: MainActivity) : Screen(act) {
         val add = edt("Добавить (до 30 записей)")
         val row = hbox()
         row.addView(add, lp(0, WRAP, 1f))
-        row.addView(btn("＋", true) {
+        row.addView(btn("Добавить", true) {
             val t = add.text.toString().trim()
             val l = Store.list(k)
             if (t.isNotEmpty()) {
@@ -118,7 +118,7 @@ class OrganizerScreen(val act: MainActivity) : Screen(act) {
         val add = edt("Новый факт")
         val row = hbox()
         row.addView(add, lp(0, WRAP, 1f))
-        row.addView(btn("＋", true) {
+        row.addView(btn("Добавить", true) {
             val t = add.text.toString().trim()
             if (t.isNotEmpty()) {
                 val r = Router.route("запомни $t")

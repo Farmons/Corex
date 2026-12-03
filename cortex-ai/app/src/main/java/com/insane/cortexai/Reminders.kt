@@ -22,6 +22,11 @@ object Reminders {
     const val ACT_SNOOZE = "com.insane.cortexai.SNOOZE"
     const val ACT_DONE = "com.insane.cortexai.DONE"
     const val ACT_FIRE = "com.insane.cortexai.FIRE"
+    /** Напоминание с таким началом текста — это команда по времени: её выполняют, а не показывают. */
+    const val CMD = "⚡ "
+
+    fun isCmd(r: Rem): Boolean = r.text.startsWith(CMD)
+    fun timed(): List<Rem> = active().filter { isCmd(it) }
 
     fun all(): MutableList<Rem> {
         val out = ArrayList<Rem>()
@@ -129,7 +134,8 @@ object Reminders {
     fun fire(id: Int) {
         val l = all()
         val r = l.firstOrNull { it.id == id && !it.done } ?: return
-        notifyUser(r)
+        val cmd = if (isCmd(r)) r.text.removePrefix(CMD).trim() else null
+        if (cmd == null) notifyUser(r)
         if (r.repeat == 0) {
             r.done = true
         } else {
@@ -140,8 +146,19 @@ object Reminders {
             schedule(r)
         }
         save(l)
+        if (cmd != null) { ui { Assistant.submit(cmd, false) }; return }
         if (Prefs.speak) Voice.say("Напоминание: " + r.text)
     }
+
+    /** Ближайший момент HH:mm (сегодня или завтра). */
+    fun nextAt(h: Int, m: Int): Long {
+        val c = Calendar.getInstance()
+        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
+        if (c.timeInMillis <= System.currentTimeMillis()) c.add(Calendar.DAY_OF_YEAR, 1)
+        return c.timeInMillis
+    }
+
+    fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Tx.RU).format(Date(ms))
 
     private fun notifyUser(r: Rem) {
         val c = App.inst

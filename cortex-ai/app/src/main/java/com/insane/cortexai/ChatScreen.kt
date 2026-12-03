@@ -31,16 +31,13 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         val head = hbox()
         head.setPadding(dp(16), dp(10), dp(6), dp(6))
         val titles = vbox()
-        val ttl = tv("", 22f, C.text, true)
-        val ss = android.text.SpannableString("CORTEX AI")
-        ss.setSpan(android.text.style.ForegroundColorSpan(C.acc), 7, 9, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        ttl.text = ss
+        val ttl = tv("Cortex", 20f, C.text, true)
         titles.addView(ttl)
         subtitle = tv("", 12f, C.sub)
         titles.addView(subtitle)
         head.addView(titles, lp(0, WRAP, 1f))
         head.addView(iconBtn("🕘") { openHistory() })
-        head.addView(iconBtn("＋") { ChatStore.startNew(false) })
+        head.addView(iconBtn("Новый") { ChatStore.startNew(false) })
         head.addView(iconBtn("👻") { ChatStore.startNew(true); toast("Временный чат — не сохраняется") })
         r.addView(head, lp())
         list.setPadding(dp(12), dp(4), dp(12), dp(12))
@@ -53,8 +50,8 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         input.minLines = 1
         input.maxLines = 4
         bar.addView(input, lp(0, WRAP, 1f))
-        bar.addView(iconBtn("🎤") { mic() })
-        bar.addView(iconBtn("🗣") { talk() })
+        bar.addView(iconBtn("Голос") { mic() })
+        bar.addView(iconBtn("Диалог") { talk() })
         sendBtn = btn("➤", true) { if (Assistant.busy) Assistant.cancel() else send() }
         bar.addView(sendBtn, lp(WRAP, WRAP, 0f, 4, 0, 0, 0))
         r.addView(bar, lp())
@@ -169,7 +166,7 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         }
         val t = tv(txt, 15f)
         t.setPadding(dp(14), dp(10), dp(14), dp(10))
-        t.background = if (me) grad(18) else shape(C.card, 18, C.line)
+        t.background = if (me) shape(C.me, 14) else shape(C.card, 14, C.line)
         t.setOnLongClickListener { actions(m); true }
         if (m.streaming) { liveMsg = m; liveView = t }
         box.addView(t, lp(WRAP, WRAP))
@@ -223,7 +220,7 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         head.addView(iconBtn("←") { act.popOverlay() })
         head.addView(tv("История чатов", 18f, C.text, true), lp(0, WRAP, 1f))
         head.addView(iconBtn("⬆") { exportAll() })
-        head.addView(iconBtn("🗑") { confirmDlg("Удалить все сохранённые чаты?") { ChatStore.clearAll(); act.popOverlay() } })
+        head.addView(iconBtn("Удалить все") { confirmDlg("Удалить все сохранённые чаты?") { ChatStore.clearAll(); act.popOverlay() } })
         r.addView(head, lp())
         val search = edt("Поиск по чатам")
         r.addView(search, lp(MATCH, WRAP, 0f, 12, 0, 12, 8))
@@ -238,7 +235,7 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
             if (all.isEmpty()) items.addView(tv("Чатов нет", 14f, C.sub), lp(MATCH, WRAP, 0f, 4, 8, 0, 0))
             for (s in all) {
                 val cd = card()
-                cd.addView(tv((if (s.pinned) "📌 " else "") + s.title, 15f, C.text, true))
+                cd.addView(tv((if (s.pinned) "Закреплён · " else "") + s.title, 15f, C.text, true))
                 val last = s.msgs.lastOrNull()?.text?.replace("\n", " ")?.take(70) ?: ""
                 cd.addView(tv(fmt.format(Date(s.ts)) + " · " + s.msgs.size + " сообщ. · " + last, 12f, C.sub))
                 cd.setOnClickListener { ChatStore.open(s); act.popOverlay() }

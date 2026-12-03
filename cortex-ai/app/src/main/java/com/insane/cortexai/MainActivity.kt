@@ -40,11 +40,11 @@ class MainActivity : Activity(), Ui {
         val bar = hbox()
         bar.setBackgroundColor(C.bg)
         screens = listOf(ChatScreen(this), ScenariosScreen(this), OrganizerScreen(this), SettingsScreen(this))
-        val names = listOf("💬\nЧат", "⚡\nСценарии", "✅\nДела", "⚙\nНастройки")
+        val names = listOf("Чат", "Команды", "Дела", "Настройки")
         for ((i, n) in names.withIndex()) {
-            val t = tv(n, 12f, C.sub, true)
+            val t = tv(n, 13f, C.sub, true)
             t.gravity = Gravity.CENTER
-            t.setPadding(0, dp(7), 0, dp(7))
+            t.setPadding(0, dp(11), 0, dp(11))
             t.setOnClickListener { closeOverlays(); show(i) }
             tabViews.add(t)
             bar.addView(t, lp(0, WRAP, 1f, 6, 6, 6, 6))
@@ -61,7 +61,7 @@ class MainActivity : Activity(), Ui {
         body.addView(screens[i].root, FrameLayout.LayoutParams(MATCH, MATCH))
         for ((k, t) in tabViews.withIndex()) {
             t.setTextColor(if (k == i) C.text else C.sub)
-            t.background = if (k == i) grad(14) else null
+            t.background = if (k == i) shape(C.accBg, 10) else null
         }
         screens[i].onShow()
     }

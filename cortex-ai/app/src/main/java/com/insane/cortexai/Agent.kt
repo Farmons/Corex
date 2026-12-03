@@ -163,6 +163,7 @@ object Agent {
     }
 
     fun run(prompt: String, step: (String) -> Unit): String {
+        if (!Lock.ensure()) return Lock.deferCurrent()
         val msgs = baseMessages(prompt, true)
         var useTools = Prefs.agentTools
         val seen = HashMap<String, Int>()

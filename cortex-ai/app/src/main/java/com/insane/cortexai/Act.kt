@@ -155,6 +155,7 @@ object Act {
 
     fun openApp(q: String): String {
         val a = findApp(q) ?: return "Не нашёл приложение «$q»."
+        if (!Lock.ensure()) return Lock.deferCurrent()
         val i = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return "Не могу открыть ${a.label}."
         lastApp = a.label
         lastPkg = a.pkg
@@ -573,6 +574,21 @@ object Act {
         return f.take(5).joinToString("\n") { it.first + ": " + it.second }
     }
 
+    /** SMS сразу, без открытия приложений — работает даже при заблокированном экране. */
+    fun smsSend(number: String, text: String, name: String = number): String {
+        if (!granted(Manifest.permission.SEND_SMS)) {
+            if (!Lock.ensure()) return Lock.deferCurrent()
+            return smsDraft(number, text)
+        }
+        return try {
+            @Suppress("DEPRECATION")
+            val sm = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
+            val parts = sm.divideMessage(text)
+            if (parts.size > 1) sm.sendMultipartTextMessage(number, null, parts, null, null) else sm.sendTextMessage(number, null, text, null, null)
+            "Отправил SMS: «$text» ($name)."
+        } catch (e: Exception) { "Не удалось отправить SMS: ${e.message}" }
+    }
+
     fun smsDraft(number: String, text: String): String {
         val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number.filter { it.isDigit() || it == '+' })).putExtra("sms_body", text)
         return if (launch(i)) "Открыл черновик SMS — нажмите «Отправить»." else "Не нашёл приложение SMS."
@@ -597,6 +613,11 @@ object Act {
     // ───────────── сообщения в мессенджерах ─────────────
     fun messenger(app: String, contact0: String, text: String): String {
         val contact = bestContact(contact0)?.first ?: contact0
+        if (app == "sms") {
+            val n = bestContact(contact0)?.second ?: return "Контакт «$contact0» не найден."
+            return smsSend(n, text, contact)
+        }
+        if (!Lock.ensure()) return Lock.deferCurrent()
         val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; else -> app }
         val a = apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
         if (a == null && app != "whatsapp") return "Не нашёл приложение для «$app»."
