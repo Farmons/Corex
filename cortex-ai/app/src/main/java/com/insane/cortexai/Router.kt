@@ -31,6 +31,7 @@ object Router {
         if (t.isEmpty()) return null
         pendingAnswer(t)?.let { return it }
         if (scn) tryAlias(t)?.let { return it }
+        if (scn) tryChain(t)?.let { return it }
         tryTools(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
         return tryMemory(text, lc, t) ?: tryIsland(t) ?: (if (scn) tryScenario(t) else null) ?: tryLists(text, lc, t) ?: tryReminder(t)
@@ -385,11 +386,86 @@ object Router {
         s.startsWith("whats") || s.startsWith("ватс") || s.startsWith("вотс") || s.startsWith("вацап") -> "whatsapp"
         s.startsWith("viber") || s.startsWith("вайбер") -> "viber"
         s.startsWith("discord") || s.startsWith("дискорд") -> "discord"
+        s == "max" || s.startsWith("макс") -> "max"
         else -> "vk"
     }
 
+    /** Название мессенджера → id, либо null, если это не мессенджер. */
+    private fun messengerOf(s0: String): String? {
+        val s = s0.trim()
+        return when {
+            s.startsWith("телег") || s == "telegram" || s == "тг" -> "telegram"
+            s.startsWith("whats") || s.startsWith("ватс") || s.startsWith("вотс") || s.startsWith("вацап") -> "whatsapp"
+            s.startsWith("viber") || s.startsWith("вайбер") -> "viber"
+            s == "max" || s == "макс" || s == "максе" -> "max"
+            s == "vk" || s == "вк" || s.startsWith("вконтакт") -> "vk"
+            else -> null
+        }
+    }
+
+    private val SAME = rx("^(?:тоже самое|то же самое|то же|тоже|это же|такое же|такое же сообщение|то же сообщение|его же)$")
+    private val VERB = "(?:открой|отправь|напиши|передай|выйди|закрой|вернись|запусти|включи|выключи|позвони|набери|поставь|сделай|скажи|зайди|перейди)"
+
+    /** Цепочка действий: «открой макс и отправь маме спокойной ночи, затем открой чат с олей и отправь то же самое». */
+    private fun tryChain(t: String): Reply? {
+        if (rx("^(?:напомни|запомни|когда|если)").containsMatchIn(t)) return null
+        val parts = t.split(rx("\\s+(?:а\\s+)?(?:затем|потом|после этого|после чего|дальше)\\s+(?:и\\s+)?|\\s+и\\s+(?=$VERB(?:\\s|$))"))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2) return null
+        var app: String? = null
+        var target: String? = null
+        var lastBody = ""
+        val out = ArrayList<String>()
+        for (p0 in parts) {
+            if (Assistant.cancelFlag) { out.add("Остановлено."); break }
+            val p = p0.replace(rx("^(?:выйди|вернись(?:\\s+назад)?|назад|закрой чат)\\s+(?=$VERB(?:\\s|$))"), "").trim()
+            if (rx("^(?:выйди|назад|вернись|закрой)(?:\\s+(?:из\\s+)?(?:чата|чат|назад|оттуда))?$").matches(p)) continue
+            val op = rx("^(?:открой|запусти|зайди в|перейди в)\\s+(?:приложение\\s+)?(.+)$").find(p)
+            if (op != null) {
+                val what = op.groupValues[1].trim()
+                val chat = rx("^(?:чат|переписку|диалог)\\s+с\\s+(.+)$").find(what)
+                if (chat != null) { target = chat.groupValues[1].trim(); continue }
+                val m = messengerOf(what)
+                if (m != null) { app = m; continue }
+                out.add(route(p, false)?.text ?: "Не понял: «$p».")
+                continue
+            }
+            val snd = rx("^(?:отправь|напиши|передай|скажи)\\s+(.+)$").find(p)
+            if (snd != null) {
+                var rest = snd.groupValues[1].trim()
+                val inApp = rx("\\s+(?:в|через)\\s+(telegram|телеграм\\S*|телег\\S*|whatsapp|ватсап\\S*|вотсап|вацап|viber|вайбер|max|макс\\S*|vk|вк)(?=\\s|$)").find(rest)
+                if (inApp != null) { messengerOf(inApp.groupValues[1])?.let { app = it }; rest = rest.removeRange(inApp.range).trim() }
+                var who = target
+                var body: String
+                if (SAME.matches(rest)) body = lastBody
+                else {
+                    val w = rest.split(' ', limit = 2)
+                    if (target == null || (w.size == 2 && Act.contacts(w[0]).isNotEmpty())) {
+                        who = w[0]
+                        body = if (w.size == 2) w[1] else ""
+                    } else body = rest
+                    if (SAME.matches(body.trim())) body = lastBody
+                }
+                body = body.replace(rx("^(?:что\\s+)"), "").trim()
+                if (who.isNullOrBlank() || body.isBlank()) { out.add("Не понял, кому и что отправить: «$p»."); continue }
+                val c = Act.bestContact(who)
+                if (c == null) { out.add("Контакт «$who» не найден."); continue }
+                val a = app ?: Act.defaultMessenger()
+                val text = body.replaceFirstChar { it.uppercaseChar() }
+                Island.show("Пишу ${c.first}…", -1, true)
+                out.add(if (a == "sms") Act.smsSend(c.second, text, c.first) else Act.messenger(a, c.first, text))
+                lastBody = body
+                target = null
+                continue
+            }
+            out.add(route(p, false)?.text ?: "Не понял: «$p».")
+        }
+        if (out.isEmpty()) return null
+        return Reply(out.joinToString("\n"))
+    }
+
     private fun appTitle(a: String): String = when (a) {
-        "telegram" -> "Telegram"; "whatsapp" -> "WhatsApp"; "viber" -> "Viber"; "discord" -> "Discord"; else -> "VK"
+        "telegram" -> "Telegram"; "whatsapp" -> "WhatsApp"; "viber" -> "Viber"; "discord" -> "Discord"; "max" -> "MAX"; else -> "VK"
     }
 
     private fun quickSend(name: String, body0: String): Reply {
@@ -427,7 +503,7 @@ object Router {
             return Reply(Act.smsDraft(n, body))
         }
 
-        val ms = rx("^(?:напиши|отправь|написать|скажи)\\s+(.+?)\\s+(?:в|через)\\s+(telegram|телеграм|телеграмм|телегу|телеге|whatsapp|ватсап|ватсапе|вотсап|вацап|viber|вайбер|discord|дискорд|vk|вк)\\s*[,:]?\\s*(?:что\\s+)?(.+)$").find(lc)
+        val ms = rx("^(?:напиши|отправь|написать|скажи)\\s+(.+?)\\s+(?:в|через)\\s+(telegram|телеграм|телеграмм|телегу|телеге|whatsapp|ватсап|ватсапе|вотсап|вацап|viber|вайбер|discord|дискорд|vk|вк|max|макс|максе)\\s*[,:]?\\s*(?:что\\s+)?(.+)$").find(lc)
         if (ms != null) {
             val contact = ms.groupValues[1].trim()
             val app = msgApp(ms.groupValues[2])

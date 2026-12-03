@@ -540,7 +540,7 @@ object Act {
         if (saved.isNotBlank() && saved != "sms") return saved
         if (saved == "sms") return "sms"
         val all = apps()
-        for ((key, id) in listOf("telegram" to "telegram", "whatsapp" to "whatsapp", "vkontakte" to "vk", "viber" to "viber"))
+        for ((key, id) in listOf("telegram" to "telegram", "whatsapp" to "whatsapp", "oneme" to "max", "vkontakte" to "vk", "viber" to "viber"))
             if (all.any { it.pkg.lowercase().contains(key) }) return id
         return "sms"
     }
@@ -618,8 +618,9 @@ object Act {
             return smsSend(n, text, contact)
         }
         if (!Lock.ensure()) return Lock.deferCurrent()
-        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; else -> app }
+        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; "max" -> "oneme"; else -> app }
         val a = apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
+            ?: if (app == "max") apps().firstOrNull { Tx.lc(it.label) == "max" || Tx.lc(it.label) == "макс" } else null
         if (a == null && app != "whatsapp") return "Не нашёл приложение для «$app»."
         var started = false
         if (app == "whatsapp") {

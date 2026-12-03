@@ -222,7 +222,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         if (!Voice.hasModel()) {
             c1.addView(btn("Скачать модель", true) { download(st) })
         }
-        c1.addView(choiceRow("Мессенджер для «Отправь маме …»", listOf("" to "Авто", "telegram" to "Telegram", "whatsapp" to "WhatsApp", "vk" to "VK", "viber" to "Viber", "sms" to "SMS"),
+        c1.addView(choiceRow("Мессенджер для «Отправь маме …»", listOf("" to "Авто", "telegram" to "Telegram", "whatsapp" to "WhatsApp", "max" to "MAX", "vk" to "VK", "viber" to "Viber", "sms" to "SMS"),
             { Prefs.msgApp }, { Prefs.msgApp = it }))
         c1.addView(switchRow("Спрашивать перед отправкой", "Выключено — сообщение уходит сразу", { Prefs.msgConfirm }, { Prefs.msgConfirm = it }))
         c1.addView(switchRow("Озвучивать ответы", "Читать ответы вслух", { Prefs.speak }, { Prefs.speak = it }))
@@ -365,7 +365,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("Cortex 0.3.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.3.1 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)
