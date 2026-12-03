@@ -25,7 +25,7 @@ class MainActivity : Activity(), Ui {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = C.bg
-        window.navigationBarColor = C.card
+        window.navigationBarColor = C.bg
         val root = vbox()
         root.setBackgroundColor(C.bg)
         val stack = FrameLayout(this)
@@ -34,17 +34,20 @@ class MainActivity : Activity(), Ui {
         stack.addView(body, FrameLayout.LayoutParams(MATCH, MATCH))
         stack.addView(overlayHost, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(stack, lp(MATCH, 0, 1f))
+        val divider = View(this)
+        divider.setBackgroundColor(C.line)
+        root.addView(divider, lp(MATCH, 1))
         val bar = hbox()
-        bar.setBackgroundColor(C.card)
+        bar.setBackgroundColor(C.bg)
         screens = listOf(ChatScreen(this), ScenariosScreen(this), OrganizerScreen(this), SettingsScreen(this))
         val names = listOf("💬\nЧат", "⚡\nСценарии", "✅\nДела", "⚙\nНастройки")
         for ((i, n) in names.withIndex()) {
             val t = tv(n, 12f, C.sub, true)
             t.gravity = Gravity.CENTER
-            t.setPadding(0, dp(8), 0, dp(8))
+            t.setPadding(0, dp(7), 0, dp(7))
             t.setOnClickListener { closeOverlays(); show(i) }
             tabViews.add(t)
-            bar.addView(t, lp(0, WRAP, 1f))
+            bar.addView(t, lp(0, WRAP, 1f, 6, 6, 6, 6))
         }
         root.addView(bar, lp())
         setContentView(root)
@@ -56,7 +59,10 @@ class MainActivity : Activity(), Ui {
         cur = i
         body.removeAllViews()
         body.addView(screens[i].root, FrameLayout.LayoutParams(MATCH, MATCH))
-        for ((k, t) in tabViews.withIndex()) t.setTextColor(if (k == i) C.acc else C.sub)
+        for ((k, t) in tabViews.withIndex()) {
+            t.setTextColor(if (k == i) C.text else C.sub)
+            t.background = if (k == i) grad(14) else null
+        }
         screens[i].onShow()
     }
 

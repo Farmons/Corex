@@ -19,7 +19,6 @@ object Assistant {
         busy = true
         cancelFlag = false
         ChatStore.changed()
-        Island.show("Думаю…", -1, true)
         Runner.exec {
             try {
                 process(t, voice)
@@ -73,14 +72,50 @@ object Assistant {
             reply("Не удалось разобрать команду. Для свободных вопросов и сложных задач укажите ключ ИИ: Настройки → ИИ. А список локальных команд — «Что ты умеешь».", voice, null)
             return
         }
-        val ans = Agent.run(prompt) { s -> Island.show(s, -1, true) }
-        if (!cancelFlag) reply(ans, voice, null)
+        Island.show("Думаю…", -1, true)
+        if (Agent.needsTools(prompt)) {
+            val ans = Agent.run(prompt) { s -> Island.show(s, -1, true) }
+            if (!cancelFlag) reply(ans, voice, null)
+        } else {
+            fastAnswer(prompt, voice)
+        }
+    }
+
+    /** Быстрый путь для вопросов: ответ печатается по мере генерации. */
+    private fun fastAnswer(prompt: String, voice: Boolean) {
+        val msgs = Agent.baseMessages(prompt, false)
+        val m = Msg("assistant", "")
+        m.streaming = true
+        ChatStore.add(m)
+        var err: String? = null
+        try {
+            val full = Agent.streamAnswer(msgs) { d -> m.text = m.text + d; ChatStore.stream(m) }
+            if (full.isNotBlank()) m.text = full
+        } catch (e: Exception) {
+            err = if (cancelFlag) null else (e.message ?: e.toString())
+        }
+        m.streaming = false
+        if (m.text.isBlank()) m.text = if (err != null) "Ошибка: $err" else if (cancelFlag) "Остановлено." else "Пустой ответ."
+        else if (err != null) m.text = m.text + "\n\n(ответ прерван: $err)"
+        ChatStore.save(ChatStore.cur)
+        ChatStore.changed()
+        Island.result(m.text)
+        speakIf(m.text, voice, null)
     }
 
     private fun spoken(t: String): String {
-        var s = t.replace(Regex("```[\\s\\S]*?```"), " ").replace(Regex("[*_`#>•]"), "").replace(Regex("\\s+"), " ").trim()
+        var s = t.replace(rx("```[\\s\\S]*?```"), " ").replace(rx("[*_`#>•]"), "").replace(rx("\\s+"), " ").trim()
         if (s.length > 450) s = s.substring(0, 450) + "…"
         return s
+    }
+
+    private fun speakIf(text: String, voice: Boolean, confirm: Confirm?) {
+        Voice.expectFollowUp = confirm != null
+        if (voice || Prefs.speak) {
+            Voice.say(spoken(if (confirm != null) confirm.question else text)) {
+                if (talkLoop && Prefs.contDialog && !cancelFlag) Voice.listenOnce { x -> if (x.isNotBlank()) submit(x, true) else talkLoop = false }
+            }
+        }
     }
 
     fun reply(text: String, voice: Boolean, confirm: Confirm?) {
@@ -89,11 +124,6 @@ object Assistant {
         if (confirm != null) Router.pending = confirm
         ChatStore.add(m)
         Island.result(text)
-        Voice.expectFollowUp = confirm != null
-        if (voice || Prefs.speak) {
-            Voice.say(spoken(if (confirm != null) confirm.question else text)) {
-                if (talkLoop && Prefs.contDialog && !cancelFlag) Voice.listenOnce { x -> if (x.isNotBlank()) submit(x, true) else talkLoop = false }
-            }
-        }
+        speakIf(text, voice, confirm)
     }
 }

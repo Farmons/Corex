@@ -61,7 +61,7 @@ object Agent {
     }
 
     private fun afterUi(r: String): String {
-        Thread.sleep(700)
+        Thread.sleep(450)
         val s = if (A11y.on()) A11y.screen(1200) else ""
         return r + (if (s.isNotBlank()) "\nЭкран:\n$s" else "")
     }
@@ -115,7 +115,7 @@ object Agent {
     private fun callModel(msgs: JSONArray, useTools: Boolean): JSONObject {
         val t = if (useTools) tools else null
         try {
-            return Ai.call(msgs, t, Ai.model())
+            return Ai.call(msgs, t, Ai.modelOrPick())
         } catch (e: Exception) {
             val fb = Prefs.aiFallback
             if (fb.isBlank() || Assistant.cancelFlag) throw e
@@ -123,13 +123,40 @@ object Agent {
         }
     }
 
-    fun run(prompt: String, step: (String) -> Unit): String {
+    fun baseMessages(prompt: String, tools: Boolean): JSONArray {
         val msgs = JSONArray()
-        msgs.put(JSONObject().put("role", "system").put("content", Ai.system()))
-        var hist = ChatStore.cur.msgs.filter { it.role == "user" || it.role == "assistant" }.takeLast(14)
+        msgs.put(JSONObject().put("role", "system").put("content", Ai.system(tools)))
+        var hist = ChatStore.cur.msgs.filter { (it.role == "user" || it.role == "assistant") && it.text.isNotBlank() }.takeLast(Math.max(0, Prefs.aiHistory) + 1)
         if (hist.isNotEmpty() && hist.last().role == "user") hist = hist.dropLast(1)
-        for (m in hist) msgs.put(JSONObject().put("role", m.role).put("content", m.text))
+        if (hist.size > Prefs.aiHistory) hist = hist.takeLast(Math.max(0, Prefs.aiHistory))
+        for (m in hist) msgs.put(JSONObject().put("role", m.role).put("content", m.text.take(1500)))
         msgs.put(JSONObject().put("role", "user").put("content", prompt))
+        return msgs
+    }
+
+    private val ACT = rx("(открой|запусти|нажми|тапни|кликни|введи|впиши|включи|выключи|отключи|настрой|перейди|зайди|скриншот|прокрути|пролистай|свайп|удали|установи|скачай|отправь|позвони|набери|измени|смени|поставь|скопируй|вставь|в приложении|в настройках|open |tap |click )")
+
+    /** Инструменты нужны только для задач на телефоне; обычные вопросы идут быстрым потоковым путём. */
+    fun needsTools(p: String): Boolean {
+        if (!Prefs.agentTools) return false
+        if (p.contains("Содержимое экрана:") || p.startsWith("Вот состояние")) return false
+        return ACT.containsMatchIn(Tx.lc(p))
+    }
+
+    /** Потоковый ответ (основная модель, затем резервная — если основная упала до первого слова). */
+    fun streamAnswer(msgs: JSONArray, onDelta: (String) -> Unit): String {
+        var got = false
+        try {
+            return Ai.stream(msgs, Ai.modelOrPick()) { d -> got = true; onDelta(d) }
+        } catch (e: Exception) {
+            val fb = Prefs.aiFallback
+            if (got || fb.isBlank() || Assistant.cancelFlag) throw e
+            return Ai.stream(msgs, fb, onDelta)
+        }
+    }
+
+    fun run(prompt: String, step: (String) -> Unit): String {
+        val msgs = baseMessages(prompt, true)
         var useTools = Prefs.agentTools
         val seen = HashMap<String, Int>()
         var n = 0
@@ -145,7 +172,7 @@ object Agent {
                 throw e
             }
             val calls = msg.optJSONArray("tool_calls")
-            if (calls == null || calls.length() == 0) return msg.optString("content").ifBlank { "Готово." }
+            if (calls == null || calls.length() == 0) return Ai.text(msg).ifBlank { "Готово." }
             msgs.put(msg)
             for (k in 0 until calls.length()) {
                 val call = calls.getJSONObject(k)

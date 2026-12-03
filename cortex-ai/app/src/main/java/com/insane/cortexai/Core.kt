@@ -22,6 +22,7 @@ class App : Application() {
         nm.createNotificationChannel(NotificationChannel("service", "Прослушивание", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel("reminders", "Напоминания", NotificationManager.IMPORTANCE_HIGH))
         ChatStore.init(this)
+        if (Prefs.speak) Voice.warmup()
     }
 
     companion object {
@@ -81,6 +82,11 @@ object Prefs {
     var aiStyle by PI("aiStyle", 1)
     var aiLang by PS("aiLang", "auto")
     var agentTools by PB("agentTools", true)
+    var aiMaxTokens by PI("aiMaxTokens", 2048)
+    var aiHistory by PI("aiHistory", 10)
+    var tokIn by PI("tokIn", 0)
+    var tokOut by PI("tokOut", 0)
+    var tokLast by PS("tokLast", "")
     var speak by PB("speak", false)
     var wake by PB("wake", false)
     var wakeTwoStep by PB("wakeTwoStep", false)
@@ -95,7 +101,7 @@ object Prefs {
     var isH by PI("isH", 100)
     var isRadius by PI("isRadius", 22)
     var isBorder by PB("isBorder", false)
-    var isColor by PS("isColor", "графит")
+    var isColor by PS("isColor", "фиолетовый")
     var isAnim by PS("isAnim", "плавная")
     var isContent by PS("isContent", "статус")
     var isX by PI("isX", 0)
@@ -149,7 +155,7 @@ object Tx {
 
     /** Слова-числа -> цифры; «полчаса» и т.п. */
     fun numbers(s0: String): String {
-        val s = s0.replace(Regex("пол\\s?часа"), "30 минут").replace("полтора часа", "90 минут")
+        val s = s0.replace(rx("пол\\s?часа"), "30 минут").replace("полтора часа", "90 минут")
             .replace("полторы минуты", "90 секунд").replace("четверть часа", "15 минут")
         val toks = s.split(' ')
         val out = ArrayList<String>()
@@ -183,13 +189,13 @@ object Tx {
     fun duration(t: String): Long? {
         var total = 0L
         var found = false
-        for (m in Regex("(\\d+(?:[.,]\\d+)?)\\s*(сек|мин|час)[а-я]*").findAll(t)) {
+        for (m in rx("(\\d+(?:[.,]\\d+)?)\\s*(сек|мин|час)[а-я]*").findAll(t)) {
             val n = m.groupValues[1].replace(',', '.').toDouble()
             val u = when (m.groupValues[2]) { "сек" -> 1000L; "мин" -> 60000L; else -> 3600000L }
             total += (n * u).toLong(); found = true
         }
         if (!found) {
-            val m = Regex("(?:на|через)\\s+(час|минуту|секунду)").find(t)
+            val m = rx("(?:на|через)\\s+(час|минуту|секунду)").find(t)
             if (m != null) {
                 total = when (m.groupValues[1]) { "час" -> 3600000L; "минуту" -> 60000L; else -> 1000L }
                 found = true
@@ -211,13 +217,13 @@ object Tx {
     }
 
     fun clock(t: String): Clock? {
-        val m1 = Regex("(?:в|к|на|около)\\s+(\\d{1,2})[:.\\s](\\d{2})(?!\\d)(?:\\s*(утра|дня|вечера|ночи))?").find(t)
+        val m1 = rx("(?:в|к|на|около)\\s+(\\d{1,2})[:.\\s](\\d{2})(?!\\d)(?:\\s*(утра|дня|вечера|ночи))?").find(t)
         if (m1 != null) {
             val h = m1.groupValues[1].toInt()
             val mi = m1.groupValues[2].toInt()
             if (h in 0..24 && mi in 0..59) return Clock(dayPart(h, m1.groupValues[3]), mi)
         }
-        val m2 = Regex("(?:в|к|на|около)\\s+(\\d{1,2})(?!\\d)(?:\\s*час[а-я]*)?(?:\\s*(утра|дня|вечера|ночи))?").find(t)
+        val m2 = rx("(?:в|к|на|около)\\s+(\\d{1,2})(?!\\d)(?:\\s*час[а-я]*)?(?:\\s*(утра|дня|вечера|ночи))?").find(t)
         if (m2 != null) {
             val h = m2.groupValues[1].toInt()
             if (h in 0..24) return Clock(dayPart(h, m2.groupValues[2]), 0)
@@ -238,7 +244,7 @@ object Tx {
         var shift = -1
         if (t.contains("послезавтра")) shift = 2 else if (t.contains("завтра")) shift = 1 else if (t.contains("сегодня")) shift = 0
         for ((i, w) in WD.withIndex()) {
-            if (Regex("(?:в|во|на)\\s+$w").containsMatchIn(t)) {
+            if (rx("(?:в|во|на)\\s+$w").containsMatchIn(t)) {
                 val target = if (i == 6) 1 else i + 2
                 var diff = (target - cal.get(Calendar.DAY_OF_WEEK) + 7) % 7
                 if (diff == 0) diff = 7
@@ -263,13 +269,13 @@ object Tx {
 
     fun stripTime(t: String): String {
         var s = t
-        s = s.replace(Regex("через\\s+(?:час|минуту|секунду)(?![а-я])"), " ")
-        s = s.replace(Regex("через\\s+(?:\\d+(?:[.,]\\d+)?\\s*[а-я]+\\s*)+"), " ")
-        s = s.replace(Regex("(?:в|к|на|около)\\s+\\d{1,2}(?:[:.\\s]\\d{2})?(?!\\d)(?:\\s*час[а-я]*)?(?:\\s*(?:утра|дня|вечера|ночи))?"), " ")
-        s = s.replace(Regex("(?:в|во|на)\\s+(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)"), " ")
-        s = s.replace(Regex("послезавтра|завтра|сегодня|утром|днем|вечером|ночью"), " ")
-        s = s.replace(Regex("каждый день|ежедневно|каждую неделю|еженедельно|один раз"), " ")
-        return s.replace(Regex("\\s+"), " ").trim()
+        s = s.replace(rx("через\\s+(?:час|минуту|секунду)(?![а-я])"), " ")
+        s = s.replace(rx("через\\s+(?:\\d+(?:[.,]\\d+)?\\s*[а-я]+\\s*)+"), " ")
+        s = s.replace(rx("(?:в|к|на|около)\\s+\\d{1,2}(?:[:.\\s]\\d{2})?(?!\\d)(?:\\s*час[а-я]*)?(?:\\s*(?:утра|дня|вечера|ночи))?"), " ")
+        s = s.replace(rx("(?:в|во|на)\\s+(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)"), " ")
+        s = s.replace(rx("послезавтра|завтра|сегодня|утром|днем|вечером|ночью"), " ")
+        s = s.replace(rx("каждый день|ежедневно|каждую неделю|еженедельно|один раз"), " ")
+        return s.replace(rx("\\s+"), " ").trim()
     }
 
     private val TR = mapOf(
@@ -364,15 +370,15 @@ object Calc {
     /** Разбирает голосовое арифметическое выражение; null если это не арифметика. */
     fun fromText(t0: String): String? {
         var t = t0
-        t = t.replace(Regex("(\\d+(?:[.,]\\d+)?)\\s*процент[а-яa-z0-9]*\\s+от\\s+(\\d+(?:[.,]\\d+)?)"), "($2*$1/100)")
-        t = t.replace(Regex("умножить на|помножить на|умножь на|умноженное на"), "*")
-            .replace(Regex("разделить на|поделить на|делить на|раздели на|подели на"), "/")
+        t = t.replace(rx("(\\d+(?:[.,]\\d+)?)\\s*процент[а-яa-z0-9]*\\s+от\\s+(\\d+(?:[.,]\\d+)?)"), "($2*$1/100)")
+        t = t.replace(rx("умножить на|помножить на|умножь на|умноженное на"), "*")
+            .replace(rx("разделить на|поделить на|делить на|раздели на|подели на"), "/")
             .replace("в степени", "^").replace("плюс", "+").replace("минус", "-")
-            .replace("×", "*").replace("÷", "/").replace(Regex("(?<=\\d)\\s*х\\s*(?=\\d)"), "*")
-        t = t.replace(Regex("^(?:посчитай|вычисли|сколько будет|сколько получится|реши|подсчитай|calculate)\\s*"), "")
+            .replace("×", "*").replace("÷", "/").replace(rx("(?<=\\d)\\s*х\\s*(?=\\d)"), "*")
+        t = t.replace(rx("^(?:посчитай|вычисли|сколько будет|сколько получится|реши|подсчитай|calculate)\\s*"), "")
         t = t.replace("=", "").trim()
-        if (!Regex("^[\\d\\s+\\-*/^().,%]+$").matches(t)) return null
-        if (!Regex("\\d").containsMatchIn(t) || !Regex("[+\\-*/^%]").containsMatchIn(t)) return null
+        if (!rx("^[\\d\\s+\\-*/^().,%]+$").matches(t)) return null
+        if (!rx("\\d").containsMatchIn(t) || !rx("[+\\-*/^%]").containsMatchIn(t)) return null
         val v = eval(t) ?: return null
         return fmt(v)
     }

@@ -118,6 +118,12 @@ object Voice {
                 x
             }
             val rec = Recognizer(m, 16000.0f)
+            // Быстрее заканчиваем фразу: короткая пауза после речи (через рефлексию — безопасно для любых версий Vosk)
+            try { rec.javaClass.getMethod("setEndpointerMode", Int::class.javaPrimitiveType).invoke(rec, 1) } catch (e: Throwable) { }
+            try {
+                rec.javaClass.getMethod("setEndpointerDelays", Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+                    .invoke(rec, 5.0f, 0.4f, 15.0f)
+            } catch (e: Throwable) { }
             val s = SpeechService(rec, 16000.0f)
             s.startListening(listener)
             svc = s
@@ -243,6 +249,9 @@ object Voice {
             }
         }
     }
+
+    /** Заранее поднимает движок озвучивания, чтобы первый ответ вслух не ждал инициализации. */
+    fun warmup() { ui { withTts { } } }
 
     private fun finishSpeak(cb: (() -> Unit)?) {
         pause(false)

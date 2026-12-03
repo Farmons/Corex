@@ -15,7 +15,7 @@ object Router {
     private val YES = setOf("да", "ага", "угу", "конечно", "подтверждаю", "давай", "ок", "окей", "отправляй", "отправь",
         "выполняй", "yes", "ok", "okay", "верно", "точно", "хорошо")
     private val NO = setOf("нет", "не надо", "не нужно", "отмена", "отмени", "стоп", "no", "cancel", "неа")
-    private val SECRET = Regex("парол|пин-?код|cvv|токен|api.?key|секретн|одноразов|код из смс|номер карт")
+    private val SECRET = rx("парол|пин-?код|cvv|токен|api.?key|секретн|одноразов|код из смс|номер карт")
     private const val LISTRX = "(покупок|покупки|продуктов|продукты|дел|задач|заметок|заметки)"
 
     private fun String.has(vararg s: String): Boolean = s.any { this.contains(it) }
@@ -27,7 +27,7 @@ object Router {
     fun route(text0: String): Reply? {
         val text = text0.trim()
         val lc = Tx.lc(text)
-        val t = Tx.numbers(lc.replace(Regex("[\"«»“”!?;,]"), " ").replace(Regex("\\s+"), " ").trim()).trim(' ', '.')
+        val t = Tx.numbers(lc.replace(rx("[\"«»“”!?;,]"), " ").replace(rx("\\s+"), " ").trim()).trim(' ', '.')
         if (t.isEmpty()) return null
         pendingAnswer(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
@@ -65,7 +65,7 @@ object Router {
     }
 
     private fun tryMemory(text: String, lc: String, t: String): Reply? {
-        val m = Regex("^(?:запомни|запиши в память)\\s*[,:]?\\s*(?:что\\s+)?(.+)").find(lc)
+        val m = rx("^(?:запомни|запиши в память)\\s*[,:]?\\s*(?:что\\s+)?(.+)").find(lc)
         if (m != null) {
             if (SECRET.containsMatchIn(lc)) return Reply("Пароли, коды и ключи я не запоминаю.")
             val fact = text.substring(m.groups[1]!!.range.first).trim().trimEnd('.')
@@ -75,15 +75,15 @@ object Router {
             Store.saveFacts(l)
             return Reply("Запомнил: $fact")
         }
-        if (Regex("что ты помнишь|покажи память|что в памяти|что ты знаешь обо мне").containsMatchIn(t)) {
+        if (rx("что ты помнишь|покажи память|что в памяти|что ты знаешь обо мне").containsMatchIn(t)) {
             val l = Store.facts()
             return Reply(if (l.isEmpty()) "Память пуста." else "Я помню:\n" + l.joinToString("\n") { "• $it" })
         }
-        if (Regex("^(?:забудь все|забудь всё|очисти память|сотри память)").containsMatchIn(t)) {
+        if (rx("^(?:забудь все|забудь всё|очисти память|сотри память)").containsMatchIn(t)) {
             Store.saveFacts(emptyList())
             return Reply("Память очищена.")
         }
-        val f = Regex("^(?:забудь|удали из памяти)\\s+(?:что\\s+|про\\s+|о\\s+)?(.+)").find(t)
+        val f = rx("^(?:забудь|удали из памяти)\\s+(?:что\\s+|про\\s+|о\\s+)?(.+)").find(t)
         if (f != null) {
             val q = f.groupValues[1].trim()
             val stem = if (q.length > 4) q.dropLast(1) else q
@@ -134,7 +134,7 @@ object Router {
         }
         if (t.has("менее прозрачн", "непрозрачн")) { p.isAlpha = Math.min(100, p.isAlpha + 10); return done("Прозрачность: ${p.isAlpha}%.") }
         if (t.has("прозрачнее")) { p.isAlpha = Math.max(20, p.isAlpha - 10); return done("Прозрачность: ${p.isAlpha}%.") }
-        val sz = Regex("размер\\s+(\\d{2,3})").find(t)
+        val sz = rx("размер\\s+(\\d{2,3})").find(t)
         if (sz != null) { p.isSize = sz.groupValues[1].toInt().coerceIn(50, 125); return done("Размер островка: ${p.isSize}%.") }
         if (t.has("увеличь")) { p.isSize = Math.min(125, p.isSize + 10); return done("Размер островка: ${p.isSize}%.") }
         if (t.has("уменьши")) { p.isSize = Math.max(50, p.isSize - 10); return done("Размер островка: ${p.isSize}%.") }
@@ -164,7 +164,7 @@ object Router {
     // ───────────── сценарии ─────────────
     private fun tryScenario(t: String): Reply? {
         val list = Scenarios.load()
-        val m = Regex("^(?:запусти|выполни|включи|начни|запустить)\\s+(?:сценарий|автоматизацию|скрипт)\\s+(.+)").find(t)
+        val m = rx("^(?:запусти|выполни|включи|начни|запустить)\\s+(?:сценарий|автоматизацию|скрипт)\\s+(.+)").find(t)
         if (list.isEmpty() && m == null) return null
         val s: Scn? = if (m != null) {
             val q = m.groupValues[1].trim()
@@ -196,19 +196,19 @@ object Router {
         val verbs = "(?:добавь|запиши|положи|внеси|занеси|закинь)"
         var key: String? = null
         var item: String? = null
-        var m = Regex("^$verbs\\s+(?:в|во|на)\\s+(?:мой\\s+)?(?:список\\s+)?$LISTRX\\s*[:\\-]?\\s*(.+)$").find(lc)
+        var m = rx("^$verbs\\s+(?:в|во|на)\\s+(?:мой\\s+)?(?:список\\s+)?$LISTRX\\s*[:\\-]?\\s*(.+)$").find(lc)
         if (m != null) {
             key = listKey(m.groupValues[1])
             item = text.substring(m.groups[2]!!.range.first)
         } else {
-            m = Regex("^$verbs\\s+(.+?)\\s+(?:в|во|на)\\s+(?:мой\\s+)?(?:список\\s+)?$LISTRX$").find(lc)
+            m = rx("^$verbs\\s+(.+?)\\s+(?:в|во|на)\\s+(?:мой\\s+)?(?:список\\s+)?$LISTRX$").find(lc)
             if (m != null) {
                 key = listKey(m.groupValues[2])
                 item = text.substring(m.groups[1]!!.range.first, m.groups[1]!!.range.last + 1)
             }
         }
         if (key != null && item != null) {
-            val parts = (if (key == "shop") item.split(Regex("\\s*,\\s*|\\s+и\\s+")) else listOf(item))
+            val parts = (if (key == "shop") item.split(rx("\\s*,\\s*|\\s+и\\s+")) else listOf(item))
                 .map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
             val l = Store.list(key)
             var added = 0
@@ -217,14 +217,14 @@ object Router {
             return Reply(if (added == 0) "Список полон (30 записей)." else
                 "Добавил в ${listTitle(key)}: " + parts.take(added).joinToString(", ") + (if (added < parts.size) ". Лимит — 30 записей." else "."))
         }
-        val sh = Regex("^(?:что в|покажи|прочитай|зачитай|открой|выведи)\\s+(?:моем\\s+|мой\\s+|мои\\s+)?(?:списке?\\s+)?$LISTRX").find(t)
+        val sh = rx("^(?:что в|покажи|прочитай|зачитай|открой|выведи)\\s+(?:моем\\s+|мой\\s+|мои\\s+)?(?:списке?\\s+)?$LISTRX").find(t)
         if (sh != null || t.has("что купить")) {
             val k = if (sh != null) listKey(sh.groupValues[1]) else "shop"
             val l = Store.list(k)
             return Reply(if (l.isEmpty()) (if (k == "notes") "Заметки пусты." else Tx.cap(listTitle(k)) + " пуст.") else
                 Tx.cap(listTitle(k)) + ":\n" + l.withIndex().joinToString("\n") { "${it.index + 1}. ${it.value}" })
         }
-        val rm = Regex("^(?:удали|вычеркни|убери|сотри)\\s+(.+?)\\s+из\\s+(?:списка|заметок)?\\s*(?:$LISTRX)?$").find(t)
+        val rm = rx("^(?:удали|вычеркни|убери|сотри)\\s+(.+?)\\s+из\\s+(?:списка|заметок)?\\s*(?:$LISTRX)?$").find(t)
         if (rm != null) {
             val q = rm.groupValues[1].trim()
             val k = if (rm.groupValues[2].isBlank()) "shop" else listKey(rm.groupValues[2])
@@ -236,7 +236,7 @@ object Router {
             Store.saveList(k, l)
             return Reply("Вычеркнул: $gone.")
         }
-        val cl = Regex("^(?:очисти|очистить|сотри)\\s+(?:список\\s+)?$LISTRX").find(t)
+        val cl = rx("^(?:очисти|очистить|сотри)\\s+(?:список\\s+)?$LISTRX").find(t)
         if (cl != null) {
             val k = listKey(cl.groupValues[1])
             Store.saveList(k, emptyList())
@@ -247,16 +247,16 @@ object Router {
 
     // ───────────── напоминания ─────────────
     private fun tryReminder(t: String): Reply? {
-        if (Regex("(?:какие|покажи|список)\\s+(?:мои\\s+)?напоминани").containsMatchIn(t)) {
+        if (rx("(?:какие|покажи|список)\\s+(?:мои\\s+)?напоминани").containsMatchIn(t)) {
             val l = Reminders.active()
             return Reply(if (l.isEmpty()) "Активных напоминаний нет." else
                 "Напоминания:\n" + l.joinToString("\n") { "• " + Reminders.fmt(it.at) + " — " + it.text })
         }
-        if (Regex("^(?:отмени|удали|сотри)\\s+все\\s+напоминани").containsMatchIn(t)) {
+        if (rx("^(?:отмени|удали|сотри)\\s+все\\s+напоминани").containsMatchIn(t)) {
             Reminders.clearAll()
             return Reply("Все напоминания удалены.")
         }
-        val one = Regex("^(?:отмени|удали|сотри)\\s+напоминание\\s+(?:про\\s+|о\\s+)?(.+)").find(t)
+        val one = rx("^(?:отмени|удали|сотри)\\s+напоминание\\s+(?:про\\s+|о\\s+)?(.+)").find(t)
         if (one != null) {
             val q = one.groupValues[1].trim()
             val stem = if (q.length > 4) q.dropLast(1) else q
@@ -265,10 +265,10 @@ object Router {
             return Reply("Отменил напоминание: ${r.text}.")
         }
         val head = "^(?:напомни|напоминай|поставь напоминание|создай напоминание|добавь напоминание)(?:\\s+мне)?"
-        if (!Regex(head).containsMatchIn(t)) return null
+        if (!rx(head).containsMatchIn(t)) return null
         val at = Tx.whenOf(t) ?: return Reply("Когда напомнить? Например: «напомни через 10 минут достать курицу» или «напомни завтра в 8:00 позвонить маме».")
-        var task = t.replace(Regex(head), "")
-        task = Tx.stripTime(task).replace(Regex("^(?:о том,? )?что\\s+"), "").replace(Regex("^(?:о|про)\\s+"), "").trim()
+        var task = t.replace(rx(head), "")
+        task = Tx.stripTime(task).replace(rx("^(?:о том,? )?что\\s+"), "").replace(rx("^(?:о|про)\\s+"), "").trim()
         if (task.isBlank()) return Reply("О чём напомнить?")
         val rep = if (t.has("каждый день", "ежедневно")) 1 else if (t.has("каждую неделю", "еженедельно")) 2 else 0
         val err = Reminders.add(Tx.cap(task), at, rep)
@@ -304,10 +304,10 @@ object Router {
             return Reply(Act.setTimer((d / 1000).toInt(), "CORTEX"))
         }
         if (t.has("секундомер") || t.hasW("засеки")) return Reply(Act.stopwatch())
-        val ev = Regex("^(?:создай|добавь|запиши|поставь)\\s+(?:событие|встречу|мероприятие)\\s*(.*)").find(t)
+        val ev = rx("^(?:создай|добавь|запиши|поставь)\\s+(?:событие|встречу|мероприятие)\\s*(.*)").find(t)
         if (ev != null) {
             val at = Tx.whenOf(t)
-            var title = Tx.stripTime(ev.groupValues[1]).replace(Regex("^(?:на|в)\\s+"), "").trim()
+            var title = Tx.stripTime(ev.groupValues[1]).replace(rx("^(?:на|в)\\s+"), "").trim()
             if (title.isBlank()) title = "Событие"
             return Reply(Act.addEvent(Tx.cap(title), at))
         }
@@ -316,7 +316,7 @@ object Router {
 
     // ───────────── звонки, SMS, мессенджеры ─────────────
     private fun splitTarget(rest: String): Pair<String, String> {
-        val m = Regex("^(.+?)\\s*(?:[,:]|\\s+что\\s+)\\s*(.+)$").find(rest)
+        val m = rx("^(.+?)\\s*(?:[,:]|\\s+что\\s+)\\s*(.+)$").find(rest)
         if (m != null) return Pair(m.groupValues[1].trim(), m.groupValues[2].trim())
         val i = rest.indexOf(' ')
         return if (i < 0) Pair(rest, "") else Pair(rest.substring(0, i), rest.substring(i + 1).trim())
@@ -346,12 +346,12 @@ object Router {
     }
 
     private fun tryCalls(text: String, lc: String, t: String): Reply? {
-        if (Regex("(?:ответь на (?:звонок|вызов)|возьми трубку|прими (?:звонок|вызов)|подними трубку|ответить на звонок)").containsMatchIn(t))
+        if (rx("(?:ответь на (?:звонок|вызов)|возьми трубку|прими (?:звонок|вызов)|подними трубку|ответить на звонок)").containsMatchIn(t))
             return Reply(Act.answerCall())
-        if (Regex("(?:сбрось|отклони|скинь)\\s+(?:звонок|вызов)|положи трубку").containsMatchIn(t)) return Reply(Act.rejectCall())
+        if (rx("(?:сбрось|отклони|скинь)\\s+(?:звонок|вызов)|положи трубку").containsMatchIn(t)) return Reply(Act.rejectCall())
         if (t.has("набор номера")) return Reply(Act.openDialer())
 
-        val sm = Regex("^(?:напиши|отправь|написать)\\s+(?:смс|sms|эсэмэс)\\s+(.+)$").find(lc)
+        val sm = rx("^(?:напиши|отправь|написать)\\s+(?:смс|sms|эсэмэс)\\s+(.+)$").find(lc)
         if (sm != null) {
             val rest = text.substring(sm.groups[1]!!.range.first).trim()
             val (name, body) = splitTarget(rest)
@@ -361,7 +361,7 @@ object Router {
             return Reply(Act.smsDraft(n, body))
         }
 
-        val ms = Regex("^(?:напиши|отправь|написать|скажи)\\s+(.+?)\\s+(?:в|через)\\s+(telegram|телеграм|телеграмм|телегу|телеге|whatsapp|ватсап|ватсапе|вотсап|вацап|viber|вайбер|discord|дискорд|vk|вк)\\s*[,:]?\\s*(?:что\\s+)?(.+)$").find(lc)
+        val ms = rx("^(?:напиши|отправь|написать|скажи)\\s+(.+?)\\s+(?:в|через)\\s+(telegram|телеграм|телеграмм|телегу|телеге|whatsapp|ватсап|ватсапе|вотсап|вацап|viber|вайбер|discord|дискорд|vk|вк)\\s*[,:]?\\s*(?:что\\s+)?(.+)$").find(lc)
         if (ms != null) {
             val contact = ms.groupValues[1].trim()
             val app = msgApp(ms.groupValues[2])
@@ -370,9 +370,9 @@ object Router {
             return Reply(q, Confirm(q) { Prefs.put("lastMsgApp", app); Act.messenger(app, contact, body) })
         }
 
-        val qm = Regex("^(?:скажи|передай|напиши|отправь)\\s+(привет|спасибо)\\s+(\\S+)\\s*$").find(lc)
+        val qm = rx("^(?:скажи|передай|напиши|отправь)\\s+(привет|спасибо)\\s+(\\S+)\\s*$").find(lc)
         if (qm != null) return quickSend(qm.groupValues[2], if (qm.groupValues[1] == "привет") "Привет!" else "Спасибо!")
-        val cg = Regex("^поздрав(?:ь|ить)\\s+(\\S+)\\s*(?:с\\s+(.+))?$").find(lc)
+        val cg = rx("^поздрав(?:ь|ить)\\s+(\\S+)\\s*(?:с\\s+(.+))?$").find(lc)
         if (cg != null) {
             val occ = cg.groupValues[2].trim()
             return quickSend(cg.groupValues[1], "Поздравляю" + (if (occ.isNotEmpty()) " с $occ" else "") + "!")
@@ -380,55 +380,55 @@ object Router {
 
         val skip = setOf("текст", "пост", "письмо", "план", "сценарий", "историю", "статью", "код", "стих", "программу", "рассказ",
             "сообщение", "ответ", "заметку", "список", "речь", "резюме", "отзыв", "поздравление")
-        val who = Regex("^(?:напиши|отправь|написать)\\s+(\\S+)\\s+(.+)").find(t)
+        val who = rx("^(?:напиши|отправь|написать)\\s+(\\S+)\\s+(.+)").find(t)
         if (who != null && who.groupValues[1] !in skip && Act.contacts(who.groupValues[1]).isNotEmpty()) {
             return Reply("В каком мессенджере написать «${who.groupValues[1]}»? Скажите, например: «Напиши ${who.groupValues[1]} в Telegram, что ${who.groupValues[2]}» или «Напиши смс ${who.groupValues[1]}, что …».")
         }
 
-        val ci = Regex("^(?:найди контакт|покажи номер|какой номер у|какой номер|номер телефона)\\s+(.+)").find(t)
+        val ci = rx("^(?:найди контакт|покажи номер|какой номер у|какой номер|номер телефона)\\s+(.+)").find(t)
         if (ci != null) return Reply(Act.contactInfo(ci.groupValues[1].trim()))
 
-        val call = Regex("^(?:позвони|набери|вызови|звони|позвонить)\\s+(?!текст)(?:на\\s+номер\\s+)?(.+)").find(t)
+        val call = rx("^(?:позвони|набери|вызови|звони|позвонить)\\s+(?!текст)(?:на\\s+номер\\s+)?(.+)").find(t)
         if (call != null) return Reply(Act.dial(call.groupValues[1].trim()))
         return null
     }
 
     // ───────────── музыка и видео ─────────────
     private fun tryMedia(t: String): Reply? {
-        if (Regex("^(?:пауза|стоп|стоп музыка|pause|останови(?:сь)?(?: музыку| трек| песню| видео| плеер)?|поставь на паузу.*|выключи (?:музыку|трек|песню|плеер))$").matches(t)) {
+        if (rx("^(?:пауза|стоп|стоп музыка|pause|останови(?:сь)?(?: музыку| трек| песню| видео| плеер)?|поставь на паузу.*|выключи (?:музыку|трек|песню|плеер))$").matches(t)) {
             if (!Act.musicActive()) return Reply("Музыка уже на паузе.")
             Act.mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
             return Reply("Пауза.")
         }
-        if (Regex("^(?:старт|play|продолжи(?: видео| музыку| трек)?|продолжай|играй дальше|возобнови.*|включи музыку|запусти музыку|играй|воспроизведи)$").matches(t)) {
+        if (rx("^(?:старт|play|продолжи(?: видео| музыку| трек)?|продолжай|играй дальше|возобнови.*|включи музыку|запусти музыку|играй|воспроизведи)$").matches(t)) {
             if (Act.musicActive()) return Reply("Музыка уже играет.")
             Act.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
             return Reply("Продолжаю.")
         }
-        if (Regex("^(?:дальше|следующий(?: трек| клип| видео| песня| песню)?|следующая(?: песня)?|пропусти(?: трек| песню)?|переключи(?: песню| трек)?|next|вперед)$").matches(t)) {
+        if (rx("^(?:дальше|следующий(?: трек| клип| видео| песня| песню)?|следующая(?: песня)?|пропусти(?: трек| песню)?|переключи(?: песню| трек)?|next|вперед)$").matches(t)) {
             Act.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             return Reply("Следующий трек.")
         }
-        if (Regex("^(?:предыдущий(?: трек| клип)?|предыдущая(?: песня)?|прошлый трек|прошлая песня|верни трек|назад трек|prev|previous)$").matches(t)) {
+        if (rx("^(?:предыдущий(?: трек| клип)?|предыдущая(?: песня)?|прошлый трек|прошлая песня|верни трек|назад трек|prev|previous)$").matches(t)) {
             Act.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             return Reply("Предыдущий трек.")
         }
-        if (Regex("^(?:лайк|лайкни|поставь лайк|добавь в избранное|в избранное|like)$").matches(t)) {
+        if (rx("^(?:лайк|лайкни|поставь лайк|добавь в избранное|в избранное|like)$").matches(t)) {
             if (Notifs.like()) return Reply("Лайк поставлен.")
             if (A11y.on() && (A11y.clickLabel("Нравится") || A11y.clickLabel("Мне нравится") || A11y.clickLabel("Like") || A11y.clickLabel("Лайк")))
                 return Reply("Лайк поставлен.")
             return Reply("Не нашёл кнопку лайка в плеере. Дайте CORTEX доступ к уведомлениям или включите службу в спец. возможностях.")
         }
-        if (Regex("что (?:сейчас )?играет|какая (?:это )?песня|что за (?:песня|трек|музыка)|что это за (?:песня|трек)").containsMatchIn(t)) {
+        if (rx("что (?:сейчас )?играет|какая (?:это )?песня|что за (?:песня|трек|музыка)|что это за (?:песня|трек)").containsMatchIn(t)) {
             val n = Notifs.nowPlaying()
             return Reply(if (n != null) "Сейчас играет: $n" else "Не вижу играющего трека (нужен доступ к уведомлениям).")
         }
-        val fav = Regex("^(?:включи|запусти|поставь)\\s+(?:мое\\s+)?(избранное|скачанное|любимое)").find(t)
+        val fav = rx("^(?:включи|запусти|поставь)\\s+(?:мое\\s+)?(избранное|скачанное|любимое)").find(t)
         if (fav != null) {
             val q = if (fav.groupValues[1] == "скачанное") "Скачанное" else "Мне нравится"
             return Reply(Act.playSearch(q))
         }
-        val pl = Regex("^(?:включи|поставь|запусти|сыграй|найди и включи)\\s+(?:песню|трек|композицию|исполнителя|группу|альбом|плейлист|музыку)\\s+(.+)").find(t)
+        val pl = rx("^(?:включи|поставь|запусти|сыграй|найди и включи)\\s+(?:песню|трек|композицию|исполнителя|группу|альбом|плейлист|музыку)\\s+(.+)").find(t)
         if (pl != null) return Reply(Act.playSearch(pl.groupValues[1].trim()))
         return null
     }
@@ -453,7 +453,7 @@ object Router {
             if (t.has("выключи", "отключи")) return Reply(Act.volSet("notif", 0))
             if (t.has("верни", "включи")) return Reply(Act.volSet("notif", 60))
         }
-        val pct = Regex("(?:громкост[а-яa-z0-9]*|звук)\\s+(?:[а-я]+\\s+)?(?:на\\s+)?(\\d{1,3})\\s*(?:%|процент[а-яa-z0-9]*)?").find(t)
+        val pct = rx("(?:громкост[а-яa-z0-9]*|звук)\\s+(?:[а-я]+\\s+)?(?:на\\s+)?(\\d{1,3})\\s*(?:%|процент[а-яa-z0-9]*)?").find(t)
         if (pct != null) return Reply(Act.volSet(k, pct.groupValues[1].toInt()))
         if (t.has("максимальная громкость", "громкость на максимум", "на максимум громкость", "громкость на полную", "на полную громкость", "звук на максимум", "звук на полную"))
             return Reply(Act.volSet(k, 100))
@@ -464,7 +464,7 @@ object Router {
         if (t.has("тише", "потише", "убавь звук", "уменьши громкость", "убавь громкость")) return Reply(Act.volStep(k, false))
         if (t.has("включи звук", "верни звук")) { Act.ringer("normal"); return Reply(Act.mediaMute(false)) }
         if (t.has("выключи звук", "отключи звук", "убери звук", "заглуши")) return Reply(Act.mediaMute(true))
-        if (Regex("какая (?:сейчас )?громкость").containsMatchIn(t)) return Reply("Громкость: ${Act.volPct(k)}%.")
+        if (rx("какая (?:сейчас )?громкость").containsMatchIn(t)) return Reply("Громкость: ${Act.volPct(k)}%.")
         return null
     }
 
@@ -473,12 +473,12 @@ object Router {
         if (t.has("яркост", "ярче", "поярче", "темнее", "потемнее", "тусклее", "затемни")) {
             if (t.has("автояркост", "авто яркост", "автоматическая яркость")) return Reply(Act.autoBrightness(!t.has("выключи", "отключи")))
             if (t.has("какая яркость", "уровень яркости")) return Reply("Яркость: ${Act.brightnessPct()}%.")
-            val delta = Regex("(?:прибавь|убавь|увеличь|уменьши|добавь)\\s+яркост[а-яa-z0-9]*\\s+(?:на\\s+)?(\\d{1,3})").find(t)
+            val delta = rx("(?:прибавь|убавь|увеличь|уменьши|добавь)\\s+яркост[а-яa-z0-9]*\\s+(?:на\\s+)?(\\d{1,3})").find(t)
             if (delta != null) {
                 val d = delta.groupValues[1].toInt()
                 return Reply(Act.brightnessStep(if (t.has("прибавь", "увеличь", "добавь")) d else -d))
             }
-            val abs = Regex("яркост[а-яa-z0-9]*\\s+(?:на\\s+)?(\\d{1,3})").find(t)
+            val abs = rx("яркост[а-яa-z0-9]*\\s+(?:на\\s+)?(\\d{1,3})").find(t)
             if (abs != null) return Reply(Act.brightnessSet(abs.groupValues[1].toInt()))
             if (t.has("максим", "на максимум", "на полную")) return Reply(Act.brightnessSet(100))
             if (t.has("миним", "на минимум")) return Reply(Act.brightnessSet(1))
@@ -486,14 +486,14 @@ object Router {
             if (t.has("темнее", "потемнее", "тусклее", "убавь яркость", "уменьши яркость", "затемни")) return Reply(Act.brightnessStep(-10))
         }
         if (t.has("герц", "гц", "частота экрана", "частоту экрана", "частота обновления")) {
-            val hz = Regex("(\\d{2,3})\\s*(?:гц|герц)").find(t)
+            val hz = rx("(\\d{2,3})\\s*(?:гц|герц)").find(t)
             if (hz != null) return Reply(Act.refreshSet(hz.groupValues[1].toInt()))
             if (t.has("высок", "максим")) return Reply(Act.refreshSet(Act.maxRefresh()))
             if (t.has("стандарт", "обычн")) return Reply(Act.refreshSet(60))
             return Reply("Сейчас ${Act.refreshNow()} Гц.")
         }
         if (t.has("автоповорот", "авто поворот", "автоматический поворот")) return Reply(Act.rotation(!t.has("выключи", "отключи")))
-        if (Regex("^(?:заблокируй|заблокировать|блокируй)(?: телефон| экран)?$|^выключи экран$|^погаси экран$").containsMatchIn(t)) {
+        if (rx("^(?:заблокируй|заблокировать|блокируй)(?: телефон| экран)?$|^выключи экран$|^погаси экран$").containsMatchIn(t)) {
             return Reply("Заблокировать телефон? (да/нет)", Confirm("Заблокировать телефон?") { Act.lock() })
         }
         return null
@@ -510,21 +510,21 @@ object Router {
 
     // ───────────── переключатели ─────────────
     private val TOGGLES: List<Pair<String, Regex>> = listOf(
-        "wifi" to Regex("wi-?fi|вай-?фай|вайфай|вай фай|вифи"),
-        "hotspot" to Regex("точк[а-яa-z0-9]* доступа|модем|раздач[а-яa-z0-9]* (?:интернета|wi)|хотспот|hotspot"),
-        "bt" to Regex("bluetooth|блютуз|блютус|блутус"),
-        "nfc" to Regex("(?<![a-z])nfc(?![a-z])|нфс|энэфси"),
-        "vpn" to Regex("(?<![a-z])vpn(?![a-z])|впн"),
-        "data" to Regex("мобильн[а-яa-z0-9]* (?:интернет|данн[а-яa-z0-9]*)|передач[а-яa-z0-9]* данных"),
-        "airplane" to Regex("режим полета|режим полёта|авиарежим|режим самолета"),
-        "dnd" to Regex("не беспокоить|(?<![a-z])dnd(?![a-z])"),
-        "saver" to Regex("энергосбережен|режим экономии|экономи[а-яa-z0-9]* (?:заряда|батареи)"),
-        "location" to Regex("геолокаци|геопозици|местоположени|(?<![a-z])gps(?![a-z])")
+        "wifi" to rx("wi-?fi|вай-?фай|вайфай|вай фай|вифи"),
+        "hotspot" to rx("точк[а-яa-z0-9]* доступа|модем|раздач[а-яa-z0-9]* (?:интернета|wi)|хотспот|hotspot"),
+        "bt" to rx("bluetooth|блютуз|блютус|блутус"),
+        "nfc" to rx("(?<![a-z])nfc(?![a-z])|нфс|энэфси"),
+        "vpn" to rx("(?<![a-z])vpn(?![a-z])|впн"),
+        "data" to rx("мобильн[а-яa-z0-9]* (?:интернет|данн[а-яa-z0-9]*)|передач[а-яa-z0-9]* данных"),
+        "airplane" to rx("режим полета|режим полёта|авиарежим|режим самолета"),
+        "dnd" to rx("не беспокоить|(?<![a-z])dnd(?![a-z])"),
+        "saver" to rx("энергосбережен|режим экономии|экономи[а-яa-z0-9]* (?:заряда|батареи)"),
+        "location" to rx("геолокаци|геопозици|местоположени|(?<![a-z])gps(?![a-z])")
     )
 
     private fun tryToggles(t: String): Reply? {
-        val on = Regex("(?:^|\\s)(?:включи|вруби|активируй|подключи|запусти|включить)(?:\\s|$)").containsMatchIn(t)
-        val off = Regex("(?:^|\\s)(?:выключи|выруби|отключи|деактивируй|выключить|отключить)(?:\\s|$)").containsMatchIn(t)
+        val on = rx("(?:^|\\s)(?:включи|вруби|активируй|подключи|запусти|включить)(?:\\s|$)").containsMatchIn(t)
+        val off = rx("(?:^|\\s)(?:выключи|выруби|отключи|деактивируй|выключить|отключить)(?:\\s|$)").containsMatchIn(t)
         if (!on && !off) return null
         for ((k, rx) in TOGGLES) if (rx.containsMatchIn(t)) return Reply(Act.toggle(k, on))
         return null
@@ -532,27 +532,27 @@ object Router {
 
     // ───────────── информация о телефоне ─────────────
     private fun tryInfo(t: String): Reply? {
-        if (Regex("что с (?:моим )?телефоном|проверь телефон|почини телефон|разберись с телефоном|диагностик|что не так с телефоном").containsMatchIn(t)) {
+        if (rx("что с (?:моим )?телефоном|проверь телефон|почини телефон|разберись с телефоном|диагностик|что не так с телефоном").containsMatchIn(t)) {
             val d = Act.diagnose()
             return Reply(d, null, "Вот состояние моего телефона:\n$d\nКратко оцени, есть ли проблемы, и посоветуй, что сделать.")
         }
-        if (Regex("расскажи о (?:моем )?телефоне|информация о телефоне|инфо о телефоне").containsMatchIn(t)) return Reply(Act.deviceInfo("all"))
+        if (rx("расскажи о (?:моем )?телефоне|информация о телефоне|инфо о телефоне").containsMatchIn(t)) return Reply(Act.deviceInfo("all"))
         if (t.has("заряд", "батаре", "зарядка") && t.has("сколько", "какой", "уровень", "идет", "идёт", "заряжается")) return Reply(Act.battery())
-        if (Regex("сколько озу|оператив").containsMatchIn(t)) return Reply(Act.ram())
-        if (Regex("свободно.*(?:места|памяти)|сколько (?:свободного )?(?:места|памяти)").containsMatchIn(t)) return Reply(Act.storage())
-        if (Regex("есть ли интернет|какая сеть|тип подключения|активен ли vpn|к какой сети|есть ли связь|работает ли интернет").containsMatchIn(t)) return Reply(Act.network())
-        if (Regex("версия андроид|какая версия андроид|модель телефона|какой у меня телефон|прошивк|какой андроид").containsMatchIn(t)) return Reply(Act.system())
-        if (Regex("который час|сколько времени|какое сегодня число|какое число|какой сегодня день|какая сегодня дата|день недели|какая дата|скажи время").containsMatchIn(t)) return Reply(Act.timeNow())
-        if (Regex("^(?:где я|где я нахожусь|мое местоположение|мои координаты)").containsMatchIn(t)) return Reply(Act.location())
+        if (rx("сколько озу|оператив").containsMatchIn(t)) return Reply(Act.ram())
+        if (rx("свободно.*(?:места|памяти)|сколько (?:свободного )?(?:места|памяти)").containsMatchIn(t)) return Reply(Act.storage())
+        if (rx("есть ли интернет|какая сеть|тип подключения|активен ли vpn|к какой сети|есть ли связь|работает ли интернет").containsMatchIn(t)) return Reply(Act.network())
+        if (rx("версия андроид|какая версия андроид|модель телефона|какой у меня телефон|прошивк|какой андроид").containsMatchIn(t)) return Reply(Act.system())
+        if (rx("который час|сколько времени|какое сегодня число|какое число|какой сегодня день|какая сегодня дата|день недели|какая дата|скажи время").containsMatchIn(t)) return Reply(Act.timeNow())
+        if (rx("^(?:где я|где я нахожусь|мое местоположение|мои координаты)").containsMatchIn(t)) return Reply(Act.location())
         return null
     }
 
     // ───────────── уведомления ─────────────
     private fun tryNotifs(text: String, lc: String, t: String): Reply? {
-        val rep = Regex("^ответь на уведомление\\s+(?:от\\s+)?(.+)$").find(lc)
+        val rep = rx("^ответь на уведомление\\s+(?:от\\s+)?(.+)$").find(lc)
         if (rep != null) {
             val rest = text.substring(rep.groups[1]!!.range.first).trim()
-            val sep = Regex("^(.+?)\\s*[:,]\\s*(.+)$").find(rest)
+            val sep = rx("^(.+?)\\s*[:,]\\s*(.+)$").find(rest)
             var from: String
             var msg: String
             if (sep != null) {
@@ -569,27 +569,27 @@ object Router {
             val q = "Ответить $from: «$msg»?"
             return Reply(q, Confirm(q) { if (Notifs.send(target, msg)) "Ответил: $from." else "Не удалось отправить ответ." })
         }
-        if (Regex("что в уведомлениях|что у меня в уведомлениях|что в шторке|кто мне писал|что я пропустил|есть ли уведомления|прочитай уведомления|покажи уведомления|какие уведомления|мои уведомления|какие у меня уведомления").containsMatchIn(t))
+        if (rx("что в уведомлениях|что у меня в уведомлениях|что в шторке|кто мне писал|что я пропустил|есть ли уведомления|прочитай уведомления|покажи уведомления|какие уведомления|мои уведомления|какие у меня уведомления").containsMatchIn(t))
             return Reply(Notifs.summary())
         return null
     }
 
     // ───────────── навигация, жесты, ввод текста, буфер ─────────────
     private fun tryNav(text: String, lc: String, t: String): Reply? {
-        if (Regex("^(?:домой|на рабочий стол|на главный экран|иди домой|сверни все приложения|сверни все)$").matches(t)) return Reply(Act.press("home"))
-        if (Regex("^(?:назад|нажми назад|вернись назад|вернись)$").matches(t)) return Reply(Act.press("back"))
-        if (Regex("открой недавние|недавние приложения|список окон|^недавние$").containsMatchIn(t)) return Reply(Act.press("recents"))
-        if (Regex("быстрые настройки|быстрых настроек").containsMatchIn(t)) return Reply(Act.press("quick_settings"))
-        if (Regex("(?:открой|покажи|опусти) шторк").containsMatchIn(t)) return Reply(Act.press("notifications"))
-        if (Regex("скриншот|снимок экрана").containsMatchIn(t) && t.has("сделай", "сними", "сделать")) return Reply(Act.press("screenshot"))
+        if (rx("^(?:домой|на рабочий стол|на главный экран|иди домой|сверни все приложения|сверни все)$").matches(t)) return Reply(Act.press("home"))
+        if (rx("^(?:назад|нажми назад|вернись назад|вернись)$").matches(t)) return Reply(Act.press("back"))
+        if (rx("открой недавние|недавние приложения|список окон|^недавние$").containsMatchIn(t)) return Reply(Act.press("recents"))
+        if (rx("быстрые настройки|быстрых настроек").containsMatchIn(t)) return Reply(Act.press("quick_settings"))
+        if (rx("(?:открой|покажи|опусти) шторк").containsMatchIn(t)) return Reply(Act.press("notifications"))
+        if (rx("скриншот|снимок экрана").containsMatchIn(t) && t.has("сделай", "сними", "сделать")) return Reply(Act.press("screenshot"))
 
-        val sw = Regex("^(свайпни|свайп|пролистай|прокрути|листай|скролль|проскролль)\\s*(вверх|вниз|влево|вправо)").find(t)
+        val sw = rx("^(свайпни|свайп|пролистай|прокрути|листай|скролль|проскролль)\\s*(вверх|вниз|влево|вправо)").find(t)
         if (sw != null) {
             val d = A11y.normDir(sw.groupValues[2])
             return Reply(if (sw.groupValues[1].startsWith("свайп")) Act.swipe(d) else Act.scroll(d))
         }
 
-        if (Regex("^(?:что на экране|что на дисплее|прочитай экран|опиши экран|проанализируй экран|что у меня на экране)").containsMatchIn(t) ||
+        if (rx("^(?:что на экране|что на дисплее|прочитай экран|опиши экран|проанализируй экран|что у меня на экране)").containsMatchIn(t) ||
             t == "реши" || t.startsWith("реши задачу")) {
             if (!A11y.on()) return Reply(Act.NEED_A11Y)
             val s = A11y.screen(6000)
@@ -598,18 +598,18 @@ object Router {
             return Reply("Читаю экран…", null, "$q\n\nСодержимое экрана:\n$s")
         }
 
-        val hold = Regex("^(?:зажми|удерживай|нажми и держи|долгое нажатие на)\\s+(?:на\\s+)?(.+)").find(lc)
+        val hold = rx("^(?:зажми|удерживай|нажми и держи|долгое нажатие на)\\s+(?:на\\s+)?(.+)").find(lc)
         if (hold != null) return Reply(Act.longTap(hold.groupValues[1].trim()))
-        val tap = Regex("^(?:нажми|тапни|кликни|выбери|нажать|жми|ткни)\\s+(?:на\\s+)?(?:кнопку\\s+)?(.+)").find(lc)
+        val tap = rx("^(?:нажми|тапни|кликни|выбери|нажать|жми|ткни)\\s+(?:на\\s+)?(?:кнопку\\s+)?(.+)").find(lc)
         if (tap != null) return Reply(Act.tap(tap.groupValues[1].trim()))
-        val wt = Regex("^(?:подожди|жди|дождись)\\s*(?:пока\\s+)?(?:появится\\s+)?(.+)").find(lc)
+        val wt = rx("^(?:подожди|жди|дождись)\\s*(?:пока\\s+)?(?:появится\\s+)?(.+)").find(lc)
         if (wt != null) {
             if (!A11y.on()) return Reply(Act.NEED_A11Y)
             val lbl = wt.groupValues[1].trim()
             return Reply(if (A11y.waitFor(lbl, 12000)) "«$lbl» появился." else "Не дождался «$lbl».")
         }
 
-        val ty = Regex("^(?:введи|впиши|напечатай|набери текст|вставь текст)\\s+(?:текст\\s+)?[\"«]?(.+?)[\"»]?(?:\\s+в\\s+поле\\s+(.+))?$").find(lc)
+        val ty = rx("^(?:введи|впиши|напечатай|набери текст|вставь текст)\\s+(?:текст\\s+)?[\"«]?(.+?)[\"»]?(?:\\s+в\\s+поле\\s+(.+))?$").find(lc)
         if (ty != null) {
             val g1 = ty.groups[1]!!
             val msg = text.substring(g1.range.first, g1.range.last + 1)
@@ -622,7 +622,7 @@ object Router {
             return Reply(r)
         }
 
-        if (Regex("^(?:вставь из буфера|вставь буфер|вставь из буфера обмена)").containsMatchIn(t)) {
+        if (rx("^(?:вставь из буфера|вставь буфер|вставь из буфера обмена)").containsMatchIn(t)) {
             val c = Act.clipGet() ?: return Reply("Буфер пуст или Android не даёт читать его из фона. Откройте CORTEX и повторите.")
             val r = Act.typeText(c, null, false)
             if (r == Act.CONFIRM) return Reply("В поле уже есть текст. Заменить его? (да/нет)", Confirm("Заменить текст в поле?") {
@@ -631,11 +631,11 @@ object Router {
             })
             return Reply(r)
         }
-        if (Regex("(?:прочитай|покажи) буфер|что в буфере").containsMatchIn(t)) {
+        if (rx("(?:прочитай|покажи) буфер|что в буфере").containsMatchIn(t)) {
             val c = Act.clipGet() ?: return Reply("Буфер пуст или Android не даёт читать его из фона. Откройте CORTEX и повторите.")
             return Reply("В буфере: $c")
         }
-        val cp = Regex("^скопируй\\s+(.+)").find(lc)
+        val cp = rx("^скопируй\\s+(.+)").find(lc)
         if (cp != null) {
             val s = text.substring(cp.groups[1]!!.range.first).trim()
             Act.clipSet(s)
@@ -646,24 +646,24 @@ object Router {
 
     // ───────────── камера ─────────────
     private fun tryCamera(t: String): Reply? {
-        if (Regex("сделай (?:селфи|фото|снимок)|сфоткай|сфотографируй|^селфи$|сделать фото|сними селфи|открой камеру|запусти камеру").containsMatchIn(t))
+        if (rx("сделай (?:селфи|фото|снимок)|сфоткай|сфотографируй|^селфи$|сделать фото|сними селфи|открой камеру|запусти камеру").containsMatchIn(t))
             return Reply(Act.camera(false, t.has("селфи", "фронталь")))
-        if (Regex("запиши видео|запусти видеокамеру|сними видео|включи видеокамеру|начни запись видео").containsMatchIn(t))
+        if (rx("запиши видео|запусти видеокамеру|сними видео|включи видеокамеру|начни запись видео").containsMatchIn(t))
             return Reply(Act.camera(true, false))
         return null
     }
 
     // ───────────── карты, интернет ─────────────
     private fun tryWeb(t: String): Reply? {
-        val rt = Regex("^(?:проложи|построй|проложить)\\s+(?:маршрут\\s+)?до\\s+(.+)|^как доехать до\\s+(.+)|^маршрут до\\s+(.+)").find(t)
+        val rt = rx("^(?:проложи|построй|проложить)\\s+(?:маршрут\\s+)?до\\s+(.+)|^как доехать до\\s+(.+)|^маршрут до\\s+(.+)").find(t)
         if (rt != null) return Reply(Act.route((rt.groupValues[1] + rt.groupValues[2] + rt.groupValues[3]).trim()))
-        val mp = Regex("^найди на карте\\s+(.+)").find(t)
+        val mp = rx("^найди на карте\\s+(.+)").find(t)
         if (mp != null) return Reply(Act.mapSearch(mp.groupValues[1].trim()))
-        val gp = Regex("^найди\\s+(.+?)\\s+в\\s+(?:google play|гугл плей|плей маркете?|плее)$").find(t)
+        val gp = rx("^найди\\s+(.+?)\\s+в\\s+(?:google play|гугл плей|плей маркете?|плее)$").find(t)
         if (gp != null) return Reply(Act.playStore(gp.groupValues[1].trim()))
-        val ws = Regex("^(?:найди в интернете|погугли|загугли|найди в гугле|поищи в интернете|поищи в гугле|найди в google)\\s+(.+)").find(t)
+        val ws = rx("^(?:найди в интернете|погугли|загугли|найди в гугле|поищи в интернете|поищи в гугле|найди в google)\\s+(.+)").find(t)
         if (ws != null) return Reply(Act.webSearch(ws.groupValues[1].trim()))
-        val site = Regex("^(?:открой сайт|зайди на сайт|зайди на|открой страницу|открой ссылку|перейди на сайт)\\s+(.+)").find(t)
+        val site = rx("^(?:открой сайт|зайди на сайт|зайди на|открой страницу|открой ссылку|перейди на сайт)\\s+(.+)").find(t)
         if (site != null) {
             val u = site.groupValues[1].trim().replace(" точка ", ".").replace(" ", "")
             return Reply(if (u.contains('.')) Act.openUrl(u) else Act.webSearch(site.groupValues[1].trim()))
@@ -673,12 +673,12 @@ object Router {
 
     // ───────────── файлы ─────────────
     private fun tryFiles(t: String): Reply? {
-        val sh = Regex("^(?:поделись|отправь)\\s+файлом\\s+(.+)").find(t)
+        val sh = rx("^(?:поделись|отправь)\\s+файлом\\s+(.+)").find(t)
         if (sh != null) {
             val f = Act.findMedia("files", sh.groupValues[1].trim(), 1).firstOrNull() ?: return Reply("Файл не найден (или нет доступа к медиа).")
             return Reply(if (Act.shareMedia(f)) "Делюсь: ${f.name}" else "Не удалось поделиться файлом.")
         }
-        val m = Regex("^(найди|покажи|открой)\\s+(?:последн[а-яa-z0-9]+\\s+)?(файл|фото|видео|аудиофайл|аудио|картинку|изображение)\\s*(.*)").find(t)
+        val m = rx("^(найди|покажи|открой)\\s+(?:последн[а-яa-z0-9]+\\s+)?(файл|фото|видео|аудиофайл|аудио|картинку|изображение)\\s*(.*)").find(t)
         if (m == null) return null
         val kind = when (m.groupValues[2]) {
             "фото", "картинку", "изображение" -> "images"
@@ -706,15 +706,15 @@ object Router {
         if (q in setOf("его", "ее", "её", "это", "это приложение", "его же")) Act.lastApp.ifBlank { q } else q
 
     private fun tryApps(t: String): Reply? {
-        if (Regex("^(?:покажи|какие|список)\\s+(?:установленные\\s+)?приложения|какие приложения установлены|покажи установленные приложения").containsMatchIn(t))
+        if (rx("^(?:покажи|какие|список)\\s+(?:установленные\\s+)?приложения|какие приложения установлены|покажи установленные приложения").containsMatchIn(t))
             return Reply(Act.listApps())
-        val set = Regex("^(?:открой|покажи)\\s+(?:настройки приложения|сведения о приложении|информацию о приложении)\\s+(.+)").find(t)
+        val set = rx("^(?:открой|покажи)\\s+(?:настройки приложения|сведения о приложении|информацию о приложении)\\s+(.+)").find(t)
         if (set != null) return Reply(Act.appSettings(pron(set.groupValues[1].trim())))
-        if (Regex("^(?:открой|запусти)\\s+настройки$|^настройки$").containsMatchIn(t)) return Reply(Act.openSettings())
+        if (rx("^(?:открой|запусти)\\s+настройки$|^настройки$").containsMatchIn(t)) return Reply(Act.openSettings())
         if (t == "закрой" || t == "сверни") return Reply(Act.closeApp(null))
-        val cl = Regex("^(?:закрой|сверни|закрыть)\\s+(?:приложение\\s+)?(.+)").find(t)
+        val cl = rx("^(?:закрой|сверни|закрыть)\\s+(?:приложение\\s+)?(.+)").find(t)
         if (cl != null) return Reply(Act.closeApp(pron(cl.groupValues[1].trim())))
-        val op = Regex("^(?:открой|запусти|открыть|включи|зайди в|перейди в)\\s+(?:приложение\\s+)?(.+)").find(t)
+        val op = rx("^(?:открой|запусти|открыть|включи|зайди в|перейди в)\\s+(?:приложение\\s+)?(.+)").find(t)
         if (op != null) {
             val q = pron(op.groupValues[1].trim())
             if (Act.findApp(q) == null && Ai.ready()) return null
@@ -724,7 +724,7 @@ object Router {
     }
 
     private fun tryHelp(t: String): Reply? {
-        if (Regex("^(?:что ты умеешь|что ты можешь|помощь|команды|help|список команд|что умеешь)").containsMatchIn(t)) return Reply(Help.short())
+        if (rx("^(?:что ты умеешь|что ты можешь|помощь|команды|help|список команд|что умеешь)").containsMatchIn(t)) return Reply(Help.short())
         return null
     }
 }

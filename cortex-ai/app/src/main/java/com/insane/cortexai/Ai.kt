@@ -16,10 +16,46 @@ object Ai {
     /** Настроен ли ИИ (ключ для облачных сервисов; для локального сервера ключ не нужен). */
     fun ready(): Boolean = Prefs.aiKey.isNotBlank() || !Prefs.aiBase.contains("openrouter")
 
+    /** Выбранная модель. «Авто»: OpenRouter — openrouter/auto, остальные — быстрая модель, найденная автоматически. */
     fun model(): String {
         val m = Prefs.aiModel
-        if (m == "auto" || m.isBlank()) return if (Prefs.aiBase.contains("openrouter")) "openrouter/auto" else ""
-        return m
+        if (m != "auto" && m.isNotBlank()) return m
+        return if (Prefs.aiBase.contains("openrouter")) "openrouter/auto" else Prefs.s("aiAutoPick")
+    }
+
+    fun modelOrPick(): String {
+        val m = model()
+        return if (m.isNotBlank()) m else autoPick()
+    }
+
+    private fun cmpVer(a: List<Int>, b: List<Int>): Int {
+        for (i in 0 until Math.max(a.size, b.size)) {
+            val x = if (i < a.size) a[i] else 0
+            val y = if (i < b.size) b[i] else 0
+            if (x != y) return x.compareTo(y)
+        }
+        return 0
+    }
+
+    private fun ver(s: String): List<Int> = rx("\\d+").findAll(s).map { it.value.toInt() }.toList()
+
+    /** Самая быстрая «рабочая лошадка» из списка моделей провайдера. */
+    fun pickFast(ms: List<String>): String? {
+        fun best(r: Regex): String? = ms.filter { r.containsMatchIn(it) }.maxWithOrNull(Comparator { a, b -> cmpVer(ver(a), ver(b)) })
+        return best(rx("(^|/)gemini-[0-9.]+-flash$"))
+            ?: ms.firstOrNull { it.endsWith("deepseek-chat") }
+            ?: best(rx("(^|/)gpt-[0-9.]+o?-mini$"))
+            ?: ms.firstOrNull { it.contains("llama-3.3-70b") }
+            ?: ms.firstOrNull { it.contains("instant") }
+            ?: ms.firstOrNull { it.contains("flash") || it.contains("mini") || it.contains("haiku") }
+            ?: ms.firstOrNull()
+    }
+
+    fun autoPick(): String {
+        val ms = models().map { it.removePrefix("models/") }
+        val pick = pickFast(ms) ?: throw RuntimeException("Не удалось выбрать модель автоматически — выберите её в Настройки → ИИ.")
+        Prefs.put("aiAutoPick", pick)
+        return pick
     }
 
     private fun err(txt: String, code: Int): String {
@@ -31,42 +67,198 @@ object Ai {
         return "ИИ ($code): " + txt.take(200)
     }
 
+    /** Текст ответа (в Android org.json optString для JSON null возвращает «null» — поэтому проверяем тип). */
+    fun text(msg: JSONObject): String {
+        val v = msg.opt("content")
+        return if (v is String) v else ""
+    }
+
+    private fun open(path: String, timeoutMs: Int): HttpURLConnection {
+        val c = URL(Prefs.aiBase.trimEnd('/') + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = timeoutMs
+        if (Prefs.aiKey.isNotBlank()) c.setRequestProperty("Authorization", "Bearer " + Prefs.aiKey)
+        if (Prefs.aiBase.contains("openrouter")) c.setRequestProperty("X-Title", "CORTEX")
+        return c
+    }
+
+    // ───────────── токены: лимит ответа, учёт расхода ─────────────
+    private fun estTokens(chars: Int): Int = chars * 10 / 32 + 1
+
+    private fun charsOf(messages: JSONArray): Int {
+        var n = 0
+        for (k in 0 until messages.length()) {
+            val c = messages.getJSONObject(k).opt("content")
+            if (c is String) n += c.length
+        }
+        return n
+    }
+
+    fun addUsage(inT: Int, outT: Int, approx: Boolean) {
+        Prefs.tokIn = Prefs.tokIn + inT
+        Prefs.tokOut = Prefs.tokOut + outT
+        Prefs.tokLast = "вход $inT · выход $outT" + (if (approx) " (≈)" else "")
+    }
+
+    private fun readUsage(u: JSONObject?): IntArray? {
+        if (u == null) return null
+        val i = u.optInt("prompt_tokens", -1)
+        val o = u.optInt("completion_tokens", -1)
+        return if (i >= 0 && o >= 0) intArrayOf(i, o) else null
+    }
+
+    private fun body(model: String, messages: JSONArray, tools: JSONArray?, stream: Boolean): JSONObject {
+        val b = JSONObject().put("model", model).put("messages", messages)
+        if (tools != null && tools.length() > 0) {
+            b.put("tools", tools)
+            b.put("tool_choice", "auto")
+        }
+        if (stream) b.put("stream", true)
+        val mt = Prefs.aiMaxTokens
+        if (mt > 0) b.put(Prefs.s("aiTokParam", "max_tokens"), mt)
+        return b
+    }
+
+    /** Новые модели OpenAI просят max_completion_tokens вместо max_tokens — переключаемся сами. */
+    private fun needSwitch(e: Exception): Boolean =
+        Prefs.aiMaxTokens > 0 && Prefs.s("aiTokParam", "max_tokens") == "max_tokens" && (e.message ?: "").contains("max_completion_tokens")
+
     fun call(messages: JSONArray, tools: JSONArray?, model: String): JSONObject {
         if (model.isBlank()) throw RuntimeException("Не выбрана модель ИИ (Настройки → ИИ).")
-        val body = JSONObject().put("model", model).put("messages", messages)
-        if (tools != null && tools.length() > 0) {
-            body.put("tools", tools)
-            body.put("tool_choice", "auto")
+        try {
+            return callOnce(messages, tools, model)
+        } catch (e: RuntimeException) {
+            if (needSwitch(e)) {
+                Prefs.put("aiTokParam", "max_completion_tokens")
+                return callOnce(messages, tools, model)
+            }
+            throw e
         }
-        val c = URL(Prefs.aiBase.trimEnd('/') + "/chat/completions").openConnection() as HttpURLConnection
+    }
+
+    private fun callOnce(messages: JSONArray, tools: JSONArray?, model: String): JSONObject {
+        val c = open("/chat/completions", 120000)
         conn = c
         try {
             c.requestMethod = "POST"
-            c.connectTimeout = 20000
-            c.readTimeout = 120000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            if (Prefs.aiKey.isNotBlank()) c.setRequestProperty("Authorization", "Bearer " + Prefs.aiKey)
-            if (Prefs.aiBase.contains("openrouter")) c.setRequestProperty("X-Title", "CORTEX")
-            c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            c.outputStream.use { it.write(body(model, messages, tools, false).toString().toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
             val stream = if (code in 200..299) c.inputStream else c.errorStream
             val txt = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw RuntimeException(err(txt, code))
-            val ch = JSONObject(txt).optJSONArray("choices")
+            val j = JSONObject(txt)
+            val ch = j.optJSONArray("choices")
             if (ch == null || ch.length() == 0) throw RuntimeException(err(txt, code))
-            return ch.getJSONObject(0).getJSONObject("message")
+            val msg = ch.getJSONObject(0).getJSONObject("message")
+            val u = readUsage(j.optJSONObject("usage"))
+            if (u != null) addUsage(u[0], u[1], false) else addUsage(estTokens(charsOf(messages)), estTokens(text(msg).length), true)
+            return msg
         } finally {
             c.disconnect()
         }
     }
 
-    fun models(): List<String> {
-        val c = URL(Prefs.aiBase.trimEnd('/') + "/models").openConnection() as HttpURLConnection
+    /** Потоковый ответ без инструментов: текст появляется по мере генерации (первые слова — через ~0,3–1 с). */
+    fun stream(messages: JSONArray, model: String, onDelta: (String) -> Unit): String {
+        if (model.isBlank()) throw RuntimeException("Не выбрана модель ИИ (Настройки → ИИ).")
         try {
-            c.connectTimeout = 15000
-            c.readTimeout = 30000
-            if (Prefs.aiKey.isNotBlank()) c.setRequestProperty("Authorization", "Bearer " + Prefs.aiKey)
+            return streamOnce(messages, model, onDelta)
+        } catch (e: RuntimeException) {
+            if (needSwitch(e)) {
+                Prefs.put("aiTokParam", "max_completion_tokens")
+                return streamOnce(messages, model, onDelta)
+            }
+            throw e
+        }
+    }
+
+    private fun streamOnce(messages: JSONArray, model: String, onDelta: (String) -> Unit): String {
+        val c = open("/chat/completions", 60000)
+        conn = c
+        try {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Accept", "text/event-stream")
+            c.outputStream.use { it.write(body(model, messages, null, true).toString().toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val txt = c.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
+                throw RuntimeException(err(txt, code))
+            }
+            val sb = StringBuilder()
+            var usage: IntArray? = null
+            c.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
+                while (true) {
+                    val line = r.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val d = line.substring(5).trim()
+                    if (d == "[DONE]") break
+                    val o = try { JSONObject(d) } catch (e: Exception) { null } ?: continue
+                    val u = readUsage(o.optJSONObject("usage"))
+                    if (u != null) usage = u
+                    val ch = o.optJSONArray("choices")
+                    if (ch == null || ch.length() == 0) continue
+                    val delta = ch.getJSONObject(0).optJSONObject("delta") ?: continue
+                    val t = delta.opt("content")
+                    if (t is String && t.isNotEmpty()) {
+                        sb.append(t)
+                        onDelta(t)
+                    }
+                }
+            }
+            val u = usage
+            if (u != null) addUsage(u[0], u[1], false) else addUsage(estTokens(charsOf(messages)), estTokens(sb.length), true)
+            return sb.toString()
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Остаток на счёте — там, где провайдер отдаёт его через API. */
+    fun balance(): String {
+        val base = Prefs.aiBase.trimEnd('/')
+        if (base.contains("openrouter")) {
+            val c = open("/auth/key", 20000)
+            try {
+                val code = c.responseCode
+                val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                val d = JSONObject(txt).optJSONObject("data") ?: throw RuntimeException(err(txt, code))
+                val usage = d.optDouble("usage", 0.0)
+                val lim = d.opt("limit")
+                val rem = d.opt("limit_remaining")
+                return "OpenRouter\nПотрачено: $" + String.format(java.util.Locale.US, "%.4f", usage) +
+                    (if (lim is Number) "\nЛимит ключа: $" + String.format(java.util.Locale.US, "%.2f", lim.toDouble()) else "\nЛимит ключа: нет") +
+                    (if (rem is Number) "\nОсталось по лимиту: $" + String.format(java.util.Locale.US, "%.4f", rem.toDouble()) else "") +
+                    "\n(Остаток на счёте смотрите на openrouter.ai/credits)"
+            } finally { c.disconnect() }
+        }
+        if (base.contains("deepseek")) {
+            val c = URL(base.removeSuffix("/v1") + "/user/balance").openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15000
+                c.readTimeout = 20000
+                c.setRequestProperty("Authorization", "Bearer " + Prefs.aiKey)
+                val code = c.responseCode
+                val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                val arr = JSONObject(txt).optJSONArray("balance_infos") ?: throw RuntimeException(err(txt, code))
+                val sb = StringBuilder("DeepSeek")
+                for (i in 0 until arr.length()) {
+                    val b = arr.getJSONObject(i)
+                    sb.append("\nОстаток: ").append(b.optString("total_balance")).append(' ').append(b.optString("currency"))
+                }
+                return sb.toString()
+            } finally { c.disconnect() }
+        }
+        return "Этот провайдер не отдаёт остаток через API. Посмотрите расход и баланс в личном кабинете сервиса. " +
+            "Расход за время работы приложения считается здесь, в счётчике токенов."
+    }
+
+    fun models(): List<String> {
+        val c = open("/models", 30000)
+        try {
             val code = c.responseCode
             val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             val d = JSONObject(txt).optJSONArray("data") ?: throw RuntimeException(err(txt, code))
@@ -86,20 +278,24 @@ object Ai {
         val m = JSONArray()
         m.put(JSONObject().put("role", "system").put("content", system))
         m.put(JSONObject().put("role", "user").put("content", user))
-        return call(m, null, model()).optString("content")
+        return text(call(m, null, modelOrPick()))
     }
 
-    fun system(): String {
+    private fun common(): String {
         val style = when (Prefs.aiStyle) { 0 -> "Отвечай очень кратко."; 1 -> "Отвечай сбалансированно."; else -> "Отвечай подробно." }
         val lang = when (Prefs.aiLang) { "ru" -> "Всегда отвечай по-русски."; "en" -> "Always answer in English."; else -> "Отвечай на языке пользователя." }
         val name = if (Prefs.userName.isNotBlank()) "Пользователя зовут ${Prefs.userName}." else ""
         val mem = Store.facts().joinToString("; ")
         val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Tx.RU).format(Date())
+        return "$style $lang $name Сейчас: $now. " + (if (mem.isNotBlank()) "Известные факты о пользователе: $mem." else "")
+    }
+
+    fun system(tools: Boolean = true): String {
+        if (!tools) return "Ты CORTEX — быстрый голосовой ИИ-ассистент в телефоне. Отвечай сразу по делу, без вступлений. Пароли и коды не запоминай. " + common()
         return "Ты CORTEX — голосовой ИИ-ассистент на Android-телефоне пользователя. Ты можешь управлять телефоном через инструменты: " +
             "открывать приложения, нажимать элементы, вводить текст, листать, переключать настройки и читать экран. " +
             "Перед действием на экране читай его (read_screen), после каждого шага проверяй результат. " +
             "Не выполняй необратимых действий (отправка сообщений, звонки, удаление, платежи) без явной просьбы пользователя. " +
-            "Пароли и коды никогда не запоминай и не вводи. $style $lang $name Сейчас: $now. " +
-            (if (mem.isNotBlank()) "Известные факты о пользователе: $mem." else "")
+            "Пароли и коды никогда не запоминай и не вводи. " + common()
     }
 }

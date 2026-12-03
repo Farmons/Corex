@@ -36,6 +36,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         body.removeAllViews()
         profile()
         ai()
+        tokens()
         voice()
         island()
         permissions()
@@ -65,7 +66,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         )
         val row = hbox()
         for ((n, u) in presets) {
-            row.addView(btn(n, Prefs.aiBase == u) { Prefs.aiBase = u; Prefs.aiModel = "auto"; Prefs.aiFallback = ""; fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+            row.addView(btn(n, Prefs.aiBase == u) { Prefs.aiBase = u; Prefs.aiModel = "auto"; Prefs.aiFallback = ""; Prefs.put("aiAutoPick", ""); fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
         }
         val hs = android.widget.HorizontalScrollView(act)
         hs.isHorizontalScrollBarEnabled = false
@@ -73,12 +74,17 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         c1.addView(hs)
         c1.addView(inputRow("Адрес API", "https://…/v1", { Prefs.aiBase }, { Prefs.aiBase = it.trim() }))
         c1.addView(inputRow("Ключ API (хранится только на телефоне)", "sk-…", { Prefs.aiKey }, { Prefs.aiKey = it.trim() }, true))
-        c1.addView(tv("Модель: " + (if (Prefs.aiModel == "auto") "Авто" else Prefs.aiModel), 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 8, 0, 4))
+        val pick = Prefs.s("aiAutoPick")
+        val label = if (Prefs.aiModel != "auto") Prefs.aiModel
+        else if (Prefs.aiBase.contains("openrouter")) "Авто (OpenRouter)"
+        else if (pick.isNotBlank()) "Авто → $pick" else "Авто (выберется сама)"
+        c1.addView(tv("Модель: $label", 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 8, 0, 4))
         val mr = hbox()
         mr.addView(btn("Из списка") { pickModel(false) }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
-        mr.addView(btn("Авто") { Prefs.aiModel = "auto"; fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        mr.addView(btn("Авто") { Prefs.aiModel = "auto"; Prefs.put("aiAutoPick", ""); fill() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
         mr.addView(btn("Вручную") { ask("ID модели", "например: deepseek/deepseek-chat", if (Prefs.aiModel == "auto") "" else Prefs.aiModel) { m -> if (m.isNotBlank()) { Prefs.aiModel = m.trim(); fill() } } })
         c1.addView(mr)
+        c1.addView(btn("⚡ Выбрать самую быструю", true) { fastPick() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
         c1.addView(tv("Резервная модель: " + (Prefs.aiFallback.ifBlank { "нет" }), 14f, C.text, true), lp(MATCH, WRAP, 0f, 0, 10, 0, 4))
         val fr = hbox()
         fr.addView(btn("Из списка") { pickModel(true) }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
@@ -92,6 +98,56 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
             { Prefs.agentTools }, { Prefs.agentTools = it }))
         c1.addView(btn("Проверить подключение", true) { testAi() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
         gap(c1)
+    }
+
+    private fun usageText(): String =
+        "Использовано с начала учёта: вход ${Prefs.tokIn} · выход ${Prefs.tokOut} (всего ${Prefs.tokIn + Prefs.tokOut})\n" +
+            "Последний запрос: " + Prefs.tokLast.ifBlank { "—" }
+
+    private fun tokens() {
+        val c1 = card("ТОКЕНЫ И РАСХОД")
+        c1.addView(tv("Токен — это кусочек текста (≈3–4 символа). Чем меньше лимит ответа и память диалога, тем быстрее и дешевле ответы.", 12f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 4))
+        val custom = edt("Своё значение, 0 — без лимита", Prefs.aiMaxTokens.toString())
+        custom.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        c1.addView(choiceRow("Максимум токенов в ответе",
+            listOf("256" to "256", "512" to "512", "1024" to "1024", "2048" to "2048", "4096" to "4096", "8192" to "8192", "0" to "Без лимита"),
+            { Prefs.aiMaxTokens.toString() }, { v -> Prefs.aiMaxTokens = v.toInt(); custom.setText(v) }))
+        custom.onChange { t ->
+            val n = t.toIntOrNull()
+            if (n != null && n in 0..200000) Prefs.aiMaxTokens = n
+        }
+        c1.addView(custom, lp(MATCH, WRAP, 0f, 0, 2, 0, 6))
+        c1.addView(choiceRow("Память диалога (сколько прошлых сообщений отправлять)",
+            listOf("0" to "Нет", "4" to "4", "10" to "10", "20" to "20"),
+            { Prefs.aiHistory.toString() }, { Prefs.aiHistory = it.toInt() }))
+        val use = tv(usageText(), 13f, C.text)
+        c1.addView(use, lp(MATCH, WRAP, 0f, 0, 8, 0, 6))
+        val row = hbox()
+        row.addView(btn("Остаток на счёте", true) { checkBalance() }, lp(WRAP, WRAP, 0f, 0, 0, 8, 0))
+        row.addView(btn("Сбросить счётчик") { Prefs.tokIn = 0; Prefs.tokOut = 0; Prefs.tokLast = ""; use.text = usageText() })
+        c1.addView(row)
+        c1.addView(tv("«≈» — оценка по длине текста: не все провайдеры присылают точный расход в потоковом режиме.", 11f, C.sub), lp(MATCH, WRAP, 0f, 0, 6, 0, 0))
+        gap(c1)
+    }
+
+    private fun checkBalance() {
+        toast("Проверяю…")
+        bg {
+            try {
+                val r = Ai.balance()
+                ui { AlertDialog.Builder(act, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle("Остаток и расход").setMessage(r).setPositiveButton("OK", null).show() }
+            } catch (e: Exception) { ui { toast(e.message ?: "Ошибка") } }
+        }
+    }
+
+    private fun fastPick() {
+        toast("Ищу быструю модель…")
+        bg {
+            try {
+                val id = Ai.autoPick()
+                ui { Prefs.aiModel = id; toast("Выбрана быстрая модель: $id"); fill() }
+            } catch (e: Exception) { ui { toast(e.message ?: "Ошибка") } }
+        }
     }
 
     private fun testAi() {
@@ -305,7 +361,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("CORTEX AI 0.1.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("CORTEX AI 0.2.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)

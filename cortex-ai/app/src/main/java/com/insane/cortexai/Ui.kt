@@ -2,6 +2,7 @@ package com.insane.cortexai
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -24,15 +25,24 @@ import android.widget.TextView
 import android.widget.Toast
 
 object C {
-    val bg = 0xFF0B0F14.toInt()
-    val card = 0xFF141B25.toInt()
-    val line = 0xFF222C3A.toInt()
-    val text = 0xFFE6EDF3.toInt()
-    val sub = 0xFF8B98A9.toInt()
-    val acc = 0xFF5EEAD4.toInt()
-    val accBg = 0xFF10373A.toInt()
+    val bg = 0xFF000000.toInt()
+    val card = 0xFF0E0918.toInt()
+    val line = 0xFF2B1F47.toInt()
+    val text = 0xFFFFFFFF.toInt()
+    val sub = 0xFFA79FBF.toInt()
+    val acc = 0xFFA855F7.toInt()
+    val accDeep = 0xFF7C3AED.toInt()
+    val accBg = 0xFF22123F.toInt()
+    val onAcc = 0xFFFFFFFF.toInt()
     val bad = 0xFFF87171.toInt()
-    val me = 0xFF18324D.toInt()
+    val me = 0xFF6D28D9.toInt()
+}
+
+/** Фиолетовый градиент для главных кнопок и сообщений пользователя. */
+fun grad(r: Int = 18): GradientDrawable {
+    val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(C.accDeep, C.acc))
+    g.cornerRadius = dp(r).toFloat()
+    return g
 }
 
 fun dp(v: Int): Int = (v * App.inst.resources.displayMetrics.density + 0.5f).toInt()
@@ -124,10 +134,10 @@ interface Ui {
     }
 
     fun btn(label: String, primary: Boolean = false, onClick: () -> Unit): TextView {
-        val t = tv(label, 14f, if (primary) C.bg else C.acc, true)
+        val t = tv(label, 14f, if (primary) C.onAcc else C.acc, true)
         t.gravity = Gravity.CENTER
-        t.setPadding(dp(14), dp(9), dp(14), dp(9))
-        t.background = shape(if (primary) C.acc else C.accBg, 18)
+        t.setPadding(dp(16), dp(10), dp(16), dp(10))
+        t.background = if (primary) grad(20) else shape(C.accBg, 20)
         t.setOnClickListener { onClick() }
         return t
     }
@@ -148,7 +158,7 @@ interface Ui {
         e.setTextColor(C.text)
         e.setHintTextColor(C.sub)
         e.setPadding(dp(12), dp(10), dp(12), dp(10))
-        e.background = shape(C.bg, 12, C.line)
+        e.background = shape(C.bg, 14, C.line)
         e.inputType = if (pw) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         else if (multi) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         else InputType.TYPE_CLASS_TEXT
@@ -172,7 +182,7 @@ interface Ui {
     fun card(title: String? = null): LinearLayout {
         val l = vbox()
         l.setPadding(dp(14), dp(12), dp(14), dp(12))
-        l.background = shape(C.card, 16, C.line)
+        l.background = shape(C.card, 18, C.line)
         if (title != null) l.addView(tv(title, 12f, C.sub, true), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         return l
     }
@@ -215,6 +225,9 @@ interface Ui {
         row.addView(col, lp(0, WRAP, 1f))
         val sw = Switch(c)
         sw.isChecked = get()
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.thumbTintList = ColorStateList(states, intArrayOf(C.acc, 0xFF8B8B9B.toInt()))
+        sw.trackTintList = ColorStateList(states, intArrayOf(0xFF4C2A8A.toInt(), 0xFF2A2A35.toInt()))
         sw.setOnCheckedChangeListener { _, v -> set(v) }
         row.addView(sw, lp(WRAP, WRAP))
         return row
@@ -230,9 +243,9 @@ interface Ui {
             row.removeAllViews()
             for ((v, label) in options) {
                 val on = get() == v
-                val b = tv(label, 13f, if (on) C.bg else C.acc, true)
-                b.setPadding(dp(12), dp(7), dp(12), dp(7))
-                b.background = shape(if (on) C.acc else C.accBg, 16)
+                val b = tv(label, 13f, if (on) C.onAcc else C.acc, true)
+                b.setPadding(dp(13), dp(8), dp(13), dp(8))
+                b.background = if (on) grad(16) else shape(C.accBg, 16)
                 b.setOnClickListener { set(v); render() }
                 row.addView(b, lp(WRAP, WRAP, 0f, 0, 0, 8, 0))
             }
@@ -270,6 +283,8 @@ interface Ui {
         val label = tv("$title: ${get()}", 14f)
         box.addView(label)
         val sb = android.widget.SeekBar(c)
+        sb.progressTintList = ColorStateList.valueOf(C.acc)
+        sb.thumbTintList = ColorStateList.valueOf(C.acc)
         sb.max = max - min
         sb.progress = get() - min
         sb.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {

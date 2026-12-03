@@ -18,6 +18,10 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
     private lateinit var input: EditText
     private lateinit var sendBtn: TextView
     private lateinit var subtitle: TextView
+    private var shown = 60
+    private var lastSession = ""
+    private var liveMsg: Msg? = null
+    private var liveView: TextView? = null
 
     override val root: View by lazy { build() }
 
@@ -27,7 +31,11 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         val head = hbox()
         head.setPadding(dp(16), dp(10), dp(6), dp(6))
         val titles = vbox()
-        titles.addView(tv("CORTEX", 20f, C.acc, true))
+        val ttl = tv("", 22f, C.text, true)
+        val ss = android.text.SpannableString("CORTEX AI")
+        ss.setSpan(android.text.style.ForegroundColorSpan(C.acc), 7, 9, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        ttl.text = ss
+        titles.addView(ttl)
         subtitle = tv("", 12f, C.sub)
         titles.addView(subtitle)
         head.addView(titles, lp(0, WRAP, 1f))
@@ -51,6 +59,12 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         bar.addView(sendBtn, lp(WRAP, WRAP, 0f, 4, 0, 0, 0))
         r.addView(bar, lp())
         ChatStore.onChange = { render() }
+        ChatStore.onStream = { msg ->
+            if (msg === liveMsg) {
+                liveView?.text = msg.text.ifEmpty { "…" }
+                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+        }
         render()
         return r
     }
@@ -105,17 +119,24 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
 
     private fun render() {
         val s = ChatStore.cur
+        if (s.id != lastSession) { lastSession = s.id; shown = 60 }
         subtitle.text = (if (s.temp) "👻 временный чат · " else "") +
-            (if (Ai.ready()) "ИИ: " + Ai.model().ifBlank { "модель не выбрана" } else "ИИ не настроен · локальные команды работают")
+            (if (Ai.ready()) "ИИ: " + Ai.model().ifBlank { "модель выберется сама" } + (if (Prefs.tokLast.isNotBlank()) " · " + Prefs.tokLast else "") else "ИИ не настроен · локальные команды работают")
         list.removeAllViews()
+        liveMsg = null
+        liveView = null
         if (s.msgs.isEmpty()) list.addView(welcome(), lp(MATCH, WRAP, 0f, 0, 8, 0, 0))
-        for (m in s.msgs) {
+        val all = ArrayList<Msg>(s.msgs)
+        val from = Math.max(0, all.size - shown)
+        if (from > 0) list.addView(btn("Показать ранние ($from)") { shown += 60; render() }, lp(WRAP, WRAP, 0f, 0, 4, 0, 4))
+        for (i in from until all.size) {
+            val m = all[i]
             val me = m.role == "user"
             val p = lp(WRAP, WRAP, 0f, if (me) 40 else 0, 5, if (me) 0 else 40, 5)
             p.gravity = if (me) Gravity.END else Gravity.START
             list.addView(bubble(m), p)
         }
-        if (Assistant.busy) list.addView(tv("⏳ Работаю…", 13f, C.sub), lp(WRAP, WRAP, 0f, 4, 6, 0, 0))
+        if (Assistant.busy && liveMsg == null) list.addView(tv("⏳ Работаю…", 13f, C.sub), lp(WRAP, WRAP, 0f, 4, 6, 0, 0))
         sendBtn.text = if (Assistant.busy) "■" else "➤"
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -133,10 +154,24 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
     private fun bubble(m: Msg): View {
         val me = m.role == "user"
         val box = vbox()
-        val t = tv(if (me) m.text else Md.render(m.text), 15f)
-        t.setPadding(dp(12), dp(9), dp(12), dp(9))
-        t.background = shape(if (me) C.me else C.card, 16, if (me) 0 else C.line)
+        val txt: CharSequence = when {
+            me -> m.text
+            m.streaming -> m.text.ifEmpty { "…" }
+            else -> {
+                val c0 = m.cache
+                if (c0 != null && m.cacheFor == m.text) c0 else {
+                    val r = Md.render(m.text)
+                    m.cache = r
+                    m.cacheFor = m.text
+                    r
+                }
+            }
+        }
+        val t = tv(txt, 15f)
+        t.setPadding(dp(14), dp(10), dp(14), dp(10))
+        t.background = if (me) grad(18) else shape(C.card, 18, C.line)
         t.setOnLongClickListener { actions(m); true }
+        if (m.streaming) { liveMsg = m; liveView = t }
         box.addView(t, lp(WRAP, WRAP))
         val cf = m.confirm
         if (cf != null && Router.pending === cf && !Assistant.busy) {

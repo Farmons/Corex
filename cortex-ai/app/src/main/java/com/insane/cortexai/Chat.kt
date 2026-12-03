@@ -13,6 +13,9 @@ class Confirm(val question: String, val action: () -> String)
 class Msg(val role: String, var text: String, val ts: Long = System.currentTimeMillis()) {
     var confirm: Confirm? = null
     var fb: Int = 0
+    var streaming: Boolean = false
+    var cache: CharSequence? = null
+    var cacheFor: String? = null
 }
 
 class Session(val id: String, var title: String, var pinned: Boolean, var temp: Boolean, var ts: Long = System.currentTimeMillis()) {
@@ -24,6 +27,34 @@ object ChatStore {
     private lateinit var dir: File
     var cur: Session = Session("tmp", NEW, false, true)
     var onChange: (() -> Unit)? = null
+    var onStream: ((Msg) -> Unit)? = null
+
+    private val saveH = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pending: Session? = null
+    private val saveR = Runnable {
+        val s = pending
+        pending = null
+        if (s != null) bg { save(s) }
+    }
+    private val streamPending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Обновление «живого» сообщения при потоковом ответе (не чаще одного раза за кадр). */
+    fun stream(m: Msg) {
+        if (streamPending.compareAndSet(false, true)) ui { streamPending.set(false); onStream?.invoke(m) }
+    }
+
+    private fun scheduleSave(s: Session) {
+        pending = s
+        saveH.removeCallbacks(saveR)
+        saveH.postDelayed(saveR, 600)
+    }
+
+    private fun flush() {
+        saveH.removeCallbacks(saveR)
+        val s = pending
+        pending = null
+        if (s != null) save(s)
+    }
 
     fun init(c: Context) {
         dir = File(c.filesDir, "chats")
@@ -32,14 +63,14 @@ object ChatStore {
     }
 
     private fun fresh(temp: Boolean) = Session(UUID.randomUUID().toString(), NEW, false, temp)
-    fun startNew(temp: Boolean) { cur = fresh(temp); changed() }
+    fun startNew(temp: Boolean) { flush(); cur = fresh(temp); changed() }
     fun changed() { ui { onChange?.invoke() } }
 
     fun add(m: Msg) {
         cur.msgs.add(m)
         cur.ts = m.ts
         if (m.role == "user" && cur.title == NEW) cur.title = m.text.take(40)
-        save(cur)
+        scheduleSave(cur)
         changed()
     }
 
@@ -74,14 +105,17 @@ object ChatStore {
         return l.sortedWith(compareByDescending<Session> { it.pinned }.thenByDescending { it.ts })
     }
 
-    fun open(s: Session) { cur = s; changed() }
+    fun open(s: Session) { flush(); cur = s; changed() }
 
     fun delete(s: Session) {
+        flush()
         File(dir, s.id + ".json").delete()
         if (cur.id == s.id) startNew(false) else changed()
     }
 
     fun clearAll() {
+        saveH.removeCallbacks(saveR)
+        pending = null
         dir.listFiles()?.forEach { it.delete() }
         startNew(false)
     }
