@@ -66,6 +66,19 @@ object Assistant {
 
     private fun process(t: String, voice: Boolean) {
         Lock.current = t
+        // Полный ИИ-режим: свои фразы пользователя и «стоп/отмена» — сразу, всё остальное понимает ИИ с доступом к телефону
+        if (Prefs.aiFirst && Ai.ready() && Prefs.agentTools) {
+            val own = Router.ownCommand(t)
+            if (own != null) { reply(own.text, voice, own.confirm); return }
+            try {
+                askAi(t, voice)
+            } catch (e: Exception) {
+                // ИИ недоступен (нет интернета, лимит) и ещё ничего не сделал — выполняем командой без ИИ
+                val r = if (!Agent.acted && !cancelFlag) Router.route(t) else null
+                if (r != null) reply(r.text, voice, r.confirm) else throw e
+            }
+            return
+        }
         val r = Router.route(t)
         if (r != null) {
             reply(r.text, voice, r.confirm)

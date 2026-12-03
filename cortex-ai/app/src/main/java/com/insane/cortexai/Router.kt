@@ -24,6 +24,15 @@ object Router {
         return w.any { it in set }
     }
 
+    /** Только свои команды пользователя (фразы и ответы со вкладки «Команды») — для полного ИИ-режима. */
+    fun ownCommand(text0: String): Reply? {
+        val t = Tx.numbers(Tx.lc(text0.trim()).replace(rx("[\"«»“”!?;,]"), " ").replace(rx("\\s+"), " ").trim()).trim(' ', '.')
+        if (t.isEmpty()) return null
+        pendingAnswer(t)?.let { return it }
+        // Свои команды + простые однозначные команды (музыка, громкость, фонарик, время, будильник, калькулятор) — мгновенно, без ИИ
+        return tryAlias(t) ?: tryScenario(t) ?: tryMedia(t) ?: tryVolume(t) ?: tryTorch(t) ?: tryTime(t) ?: tryInfo(t) ?: tryCalc(t)
+    }
+
     fun route(text0: String, scn: Boolean = true): Reply? {
         val text = text0.trim()
         val lc = Tx.lc(text)

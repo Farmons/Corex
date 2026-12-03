@@ -47,10 +47,27 @@ object Agent {
             .put("from", p("string", "Имя отправителя"))
             .put("text", p("string", "Текст ответа")), listOf("from", "text")))
         t.put(fn("read_screen", "Прочитать текст текущего экрана"))
+        t.put(fn("cortex_command", "Выполнить встроенную быструю команду Cortex по-русски, как её сказал бы человек. Работает мгновенно и надёжно: " +
+            "громкость, яркость, фонарик, Wi-Fi/Bluetooth, будильник, таймер, напоминание, списки, заметки, музыка (пауза/дальше/включи песню), " +
+            "звонок контакту, SMS, погода/время/заряд, калькулятор, конвертер, перевод, свои команды пользователя. Пример: «поставь будильник на 7:30».",
+            JSONObject().put("text", p("string", "Команда по-русски")), listOf("text")))
+        t.put(fn("send_message", "Отправить сообщение человеку или в чат в мессенджере (сам откроет нужный чат и нажмёт «Отправить»)", JSONObject()
+            .put("app", p("string", "telegram | whatsapp | max | vk | viber | sms (если не сказано — пусто)"))
+            .put("chat", p("string", "Имя контакта или название чата/группы, например «Мама» или «Картинки»"))
+            .put("text", p("string", "Текст сообщения")), listOf("chat", "text")))
+        t.put(fn("open_chat", "Открыть чат с человеком или группой в мессенджере (без отправки)", JSONObject()
+            .put("app", p("string", "telegram | whatsapp | max | vk | viber"))
+            .put("chat", p("string", "Имя или название чата")), listOf("chat")))
+        t.put(fn("send_to_open_chat", "Написать и отправить текст в чат, который сейчас открыт на экране", JSONObject()
+            .put("text", p("string", "Текст")), listOf("text")))
         t
     }
 
     private fun label(name: String, a: JSONObject): String = when (name) {
+        "cortex_command" -> a.optString("text").replaceFirstChar { it.uppercaseChar() }
+        "send_message" -> "Пишу «" + a.optString("chat") + "»"
+        "open_chat" -> "Открываю чат «" + a.optString("chat") + "»"
+        "send_to_open_chat" -> "Отправляю в чат"
         "open_app" -> "Открываю " + a.optString("name")
         "tap_element" -> "Нажимаю «" + a.optString("label") + "»"
         "type_text" -> "Ввожу текст"
@@ -73,7 +90,22 @@ object Agent {
         return afterUi(r)
     }
 
+    /** Что сейчас на экране (если пользователь не в самом Cortex) — чтобы ИИ понимал «отправь сюда», «нажми это». */
+    private fun screenContext(): String {
+        if (!A11y.on()) return ""
+        val p = A11y.pkg() ?: return ""
+        if (p == App.inst.packageName || Lock.locked()) return ""
+        val label = Act.apps().firstOrNull { it.pkg == p }?.label ?: p
+        val s = A11y.screen(1200)
+        return "\n\n[Контекст: сейчас на экране открыто приложение «$label»" + (if (A11y.hasInput()) ", есть поле ввода (вероятно, открыт чат)" else "") +
+            ". Текст экрана:\n$s]"
+    }
+
+    private val UI_TOOLS = setOf("tap_element", "type_text", "scroll_screen", "set_switch", "press_key", "read_screen", "send_to_open_chat", "open_quick_settings")
+
     private fun exec(name: String, a: JSONObject): String {
+        if (name !in setOf("read_screen", "read_device", "read_location", "read_clipboard", "read_media", "file_search", "search_apps")) acted = true
+        if (name in UI_TOOLS && !Lock.ensure()) return Lock.deferCurrent()
         return try {
             when (name) {
                 "open_app" -> { Act.lastPkg = null; afterOpen(Act.openApp(a.optString("name"))) }
@@ -112,6 +144,21 @@ object Agent {
                     else if (Notifs.send(t, a.optString("text"))) "Ответ отправлен." else "Не удалось отправить ответ."
                 }
                 "read_screen" -> Act.readScreen().take(3000)
+                "cortex_command" -> {
+                    val r = Router.route(a.optString("text"), false)
+                    if (r == null) "Встроенной команды для этого нет — сделай задачу другими инструментами." else r.text
+                }
+                "send_message" -> {
+                    val app = a.optString("app").lowercase().ifBlank { Act.defaultMessenger() }
+                    val chat = a.optString("chat")
+                    val text = a.optString("text")
+                    if (app == "sms") {
+                        val c = Act.bestContact(chat)
+                        if (c == null) "Контакт «$chat» не найден." else Act.smsSend(c.second, text, c.first)
+                    } else Act.messenger(app, chat, text)
+                }
+                "open_chat" -> afterUi(Act.openChat(a.optString("app").lowercase().ifBlank { Act.defaultMessenger() }, a.optString("chat")))
+                "send_to_open_chat" -> Act.sendHere(a.optString("text"))
                 else -> "Неизвестный инструмент: $name"
             }
         } catch (e: Exception) {
@@ -152,6 +199,7 @@ object Agent {
     /** Инструменты нужны только для задач на телефоне; обычные вопросы идут быстрым потоковым путём. */
     fun needsTools(p: String): Boolean {
         if (!Prefs.agentTools) return false
+        if (Prefs.aiFirst) return true
         if (p.contains("Содержимое экрана:") || p.startsWith("Вот состояние")) return false
         return ACT.containsMatchIn(Tx.lc(p))
     }
@@ -175,9 +223,12 @@ object Agent {
         throw last ?: RuntimeException("Сервер ИИ перегружен, попробуйте чуть позже.")
     }
 
+    /** ИИ уже успел что-то сделать на телефоне в этом запросе (чтобы при ошибке не повторить действие дважды). */
+    @Volatile var acted = false
+
     fun run(prompt: String, step: (String) -> Unit): String {
-        if (!Lock.ensure()) return Lock.deferCurrent()
-        val msgs = baseMessages(prompt, true)
+        acted = false
+        val msgs = baseMessages(prompt + screenContext(), true)
         var useTools = Prefs.agentTools
         val seen = HashMap<String, Int>()
         var n = 0

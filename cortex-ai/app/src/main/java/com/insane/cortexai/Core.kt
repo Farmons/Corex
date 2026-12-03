@@ -82,6 +82,8 @@ object Prefs {
     var aiStyle by PI("aiStyle", 1)
     var aiLang by PS("aiLang", "auto")
     var agentTools by PB("agentTools", true)
+    /** Полный ИИ-режим: любую фразу понимает ИИ и сам управляет телефоном. */
+    var aiFirst by PB("aiFirst", true)
     var aiMaxTokens by PI("aiMaxTokens", 2048)
     var aiHistory by PI("aiHistory", 10)
     var tokIn by PI("tokIn", 0)

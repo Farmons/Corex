@@ -46,7 +46,21 @@ object Ai {
         if (Prefs.aiBase.trimEnd('/') != want) {
             Prefs.aiBase = want
             Prefs.put("aiAutoPick", "")
-            if (Prefs.aiModel.contains("gpt") || Prefs.aiModel.contains("/") && !want.contains("openrouter") && !Prefs.aiModel.startsWith("models/")) Prefs.aiModel = "auto"
+            if (!modelFits(want, Prefs.aiModel)) Prefs.aiModel = "auto"
+            if (!modelFits(want, Prefs.aiFallback)) Prefs.aiFallback = ""
+        }
+    }
+
+    /** Подходит ли название модели этому сервису (чтобы «gemini-…» не ушла в OpenRouter, а «qwen/…» — в Google). */
+    fun modelFits(base: String, m: String): Boolean {
+        if (m.isBlank() || m == "auto") return true
+        val x = m.lowercase()
+        return when {
+            base.contains("openrouter") -> x.contains("/")
+            base.contains("googleapis") -> x.startsWith("gemini") || x.startsWith("models/") || x.startsWith("gemma")
+            base.contains("anthropic") -> x.startsWith("claude")
+            base.contains("dashscope") -> x.startsWith("qwen") || x.startsWith("qwq")
+            else -> true
         }
     }
 
@@ -105,7 +119,7 @@ object Ai {
     /** Временная перегрузка сервера (503/429/«high demand») — стоит повторить или взять другую модель. */
     fun transient(e: Exception): Boolean {
         val m = (e.message ?: "").lowercase()
-        return m.contains("(503)") || m.contains("(429)") || m.contains("(500)") || m.contains("(502)") || m.contains("overload") ||
+        return m.contains("(503)") || m.contains("(429)") || m.contains("(402)") || m.contains("credits") || m.contains("(404)") || m.contains("(500)") || m.contains("(502)") || m.contains("overload") ||
             m.contains("unavailable") || m.contains("high demand") || m.contains("timeout") || m.contains("timed out") || m.contains("resource_exhausted")
     }
 
@@ -377,8 +391,14 @@ object Ai {
         if (!tools) return "Ты CORTEX — быстрый голосовой ИИ-ассистент в телефоне. Отвечай сразу по делу, без вступлений. Пароли и коды не запоминай. " + common()
         return "Ты CORTEX — голосовой ИИ-ассистент на Android-телефоне пользователя. Ты можешь управлять телефоном через инструменты: " +
             "открывать приложения, нажимать элементы, вводить текст, листать, переключать настройки и читать экран. " +
+            "Сначала пробуй быстрые инструменты: cortex_command (встроенные команды), send_message, open_chat, send_to_open_chat — они мгновенные и надёжные; " +
+            "нажатия по экрану (tap_element, type_text) используй, только если быстрыми не получается. " +
             "Работай быстро и минимумом шагов. Результат open_app, tap_element, type_text, scroll_screen и press_key уже содержит текст экрана — " +
             "не вызывай read_screen без необходимости. Если действия не зависят друг от друга, вызывай несколько инструментов в одном ответе. " +
+            "Пользователь говорит голосом по-русски: английские названия приложений он произносит русскими буквами (ютуб = YouTube, твич = Twitch) — " +
+            "если не уверен в названии, вызови search_apps. Слова «точку», «запятую», «смайлик» в сообщении означают сам знак: «.», «,», «🙂». " +
+            "Если в контексте видно, что открыт чат, а пользователь просит «отправь/напиши …» без имени — это send_to_open_chat. " +
+            "Если просто задан вопрос, ничего не трогая на телефоне — сразу ответь текстом, без инструментов. " +
             "Когда задача выполнена, ответь одной короткой фразой без пояснений. " +
             "Не выполняй необратимых действий (отправка сообщений, звонки, удаление, платежи) без явной просьбы пользователя. " +
             "Пароли и коды никогда не запоминай и не вводи. " + common()

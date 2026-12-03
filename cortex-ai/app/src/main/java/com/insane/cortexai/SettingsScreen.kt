@@ -100,6 +100,8 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
             { Prefs.aiStyle.toString() }, { Prefs.aiStyle = it.toInt() }))
         c1.addView(choiceRow("Язык ответов", listOf("auto" to "Авто", "ru" to "Русский", "en" to "English"),
             { Prefs.aiLang }, { Prefs.aiLang = it }))
+        c1.addView(switchRow("Полный ИИ-режим", "Любую фразу понимает ИИ и сам управляет телефоном: открывает чаты, пишет, нажимает, ставит будильники. Умнее, но нужен интернет и ответ на 1–3 с дольше.",
+            { Prefs.aiFirst }, { Prefs.aiFirst = it }))
         c1.addView(switchRow("Управление телефоном через ИИ", "Модель сама открывает приложения, нажимает и вводит текст (инструменты). Если модель не поддерживает инструменты — отключится автоматически.",
             { Prefs.agentTools }, { Prefs.agentTools = it }))
         c1.addView(btn("Проверить подключение", true) { testAi() }, lp(WRAP, WRAP, 0f, 0, 8, 0, 0))
@@ -373,7 +375,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("Cortex 0.6.6 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.7.2 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)
