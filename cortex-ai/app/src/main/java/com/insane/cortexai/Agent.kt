@@ -266,7 +266,7 @@ object Agent {
                 val res = if (cnt > 2 && name != "read_screen") "Повтор заблокирован: это же действие уже выполнялось дважды. Измените подход или завершите задачу." else exec(name, args)
                 msgs.put(JSONObject().put("role", "tool").put("tool_call_id", call.optString("id")).put("content", res.take(3500)))
                 if (Assistant.cancelFlag) return "Остановлено."
-                val ok = !res.startsWith("Не ") && !res.startsWith("Ошибка") && !res.startsWith("Повтор") && !res.startsWith("Телефон заблокирован")
+                val ok = !rx("^(?:не |ошибка|повтор|телефон заблокирован)|не нашёл|не нашел|не найден|не удалось|не могу").containsMatchIn(Tx.lc(res))
                 if (!args.optBoolean("done", false) || !ok || name in READ_ONLY) allDone = false
                 lastRes = res.substringBefore("\nЭкран:").trim()
             }

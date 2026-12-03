@@ -691,8 +691,10 @@ object Act {
 
     private val SEND = listOf("Отправить", "Send", "Отправка", "Поделиться", "Готово")
 
-    private fun messengerApp(app: String): AppInfo? {
-        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; "max" -> "oneme"; else -> app }
+    private fun messengerApp(app0: String): AppInfo? {
+        // Если основным клиентом Telegram выбран AyuGram — «тг/телеграм» открывает его
+        val app = if (app0 == "telegram" && Prefs.msgApp == "ayugram" && apps().any { it.pkg.contains("ayugram") }) "ayugram" else app0
+        val pkgKey = when (app) { "whatsapp" -> "whatsapp"; "telegram" -> "telegram"; "viber" -> "viber"; "vk" -> "vkontakte"; "max" -> "oneme"; "ayugram" -> "ayugram"; else -> app }
         return apps().firstOrNull { it.pkg.lowercase().contains(pkgKey) }
             ?: if (app == "max") apps().firstOrNull { Tx.lc(it.label) == "max" || Tx.lc(it.label) == "макс" } else null
     }
@@ -703,28 +705,31 @@ object Act {
         val c = bestContact(contact0)?.first ?: contact0.replaceFirstChar { it.uppercaseChar() }
         if (!Lock.ensure()) return Lock.deferCurrent()
         val i = ctx.packageManager.getLaunchIntentForPackage(a.pkg) ?: return "Не могу открыть ${a.label}."
+        // Всегда начинаем с главного списка чатов, а не с того экрана, где мессенджер был закрыт (канал, настройки, чужой чат)
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         if (!launch(i)) return "Не удалось открыть ${a.label}."
         lastApp = a.label
         if (!A11y.on()) return "Открыл ${a.label} — найдите чат «$c» сами (или включите службу CORTEX в спецвозможностях, тогда открою сам)."
-        A11y.waitPkg(a.pkg, 4000)
-        Thread.sleep(400)
-        // Мессенджер открылся сразу внутри какого-то чата
-        if (A11y.hasInput()) {
-            if (A11y.find(c) != null) return "Чат с $c уже открыт."
-            for (k in 0 until 3) {
-                if (!A11y.hasInput()) break
-                A11y.global(AccessibilityService.GLOBAL_ACTION_BACK)
-                Thread.sleep(400)
-            }
+        A11y.waitPkg(a.pkg, 5000)
+        Thread.sleep(700)
+        // Если всё же открылся не главный экран — выходим назад до списка чатов
+        for (k in 0 until 4) {
+            if (!A11y.hasInput() && !A11y.hasBack()) break
+            A11y.global(AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(450)
         }
-        if (A11y.waitItem(c, 1500)) return "Открыл чат с $c в ${a.label}."
-        // Нет в списке — ищем через поиск
-        if (A11y.clickItem("Поиск") || A11y.clickItem("Search") || A11y.clickLabel("search")) {
-            Thread.sleep(500)
+        // 1) Чат виден в списке
+        if (A11y.waitItem(c, 1200)) { Thread.sleep(500); return "Открыл чат «$c» в ${a.label}." }
+        // 2) Ищем через поиск мессенджера
+        val searched = listOf("Поиск", "Search", "Искать").any { A11y.clickItem(it) } || A11y.clickLabel("search")
+        if (searched) {
+            Thread.sleep(600)
             typeText(c, null, true)
-            if (A11y.waitItem(c, 3500)) return "Открыл чат с $c в ${a.label}."
+            Thread.sleep(400)
+            if (A11y.waitItem(c, 4500)) { Thread.sleep(500); return "Открыл чат «$c» в ${a.label}." }
+            A11y.global(AccessibilityService.GLOBAL_ACTION_BACK)
         }
-        return "Открыл ${a.label}, но чат «$c» не нашёл — проверьте, как он подписан в ${a.label}."
+        return "Не нашёл чат «$c» в ${a.label} — ни в списке, ни в поиске. Проверьте, как он называется в ${a.label}."
     }
 
     fun messenger(app: String, contact0: String, text: String): String {

@@ -451,7 +451,8 @@ object Router {
     private fun messengerOf(s0: String): String? {
         val s = s0.trim()
         return when {
-            s.startsWith("телег") || s == "telegram" || s == "тг" -> "telegram"
+            s.startsWith("аюграм") || s.startsWith("ayugram") -> "ayugram"
+            s.startsWith("телег") || s == "telegram" || s == "тг" || s == "тгк" -> "telegram"
             s.startsWith("whats") || s.startsWith("ватс") || s.startsWith("вотс") || s.startsWith("вацап") -> "whatsapp"
             s.startsWith("viber") || s.startsWith("вайбер") -> "viber"
             s == "max" || s == "макс" || s == "максе" -> "max"
@@ -497,7 +498,7 @@ object Router {
 
     /** «Открой макс с чатом назар», «открой чат с олей в телеграме», «зайди в переписку с мамой». */
     private fun tryOpenChat(t: String): Reply? {
-        val m = rx("^(?:открой|зайди в|перейди в|покажи)\\s+(?:(\\S+)\\s+)?(?:(?:с|в|на)\\s+)?(?:чат|переписк|диалог)[а-я]*\\s+(?:с\\s+|со\\s+)?(.+?)(?:\\s+(?:в|через)\\s+(\\S+))?$").find(t) ?: return null
+        val m = OPEN_CHAT.find(t) ?: return null
         val pre = m.groupValues[1]
         val appWord = m.groupValues[3].ifBlank { pre }
         val app = messengerOf(appWord) ?: (if (pre.isNotBlank() && messengerOf(pre) == null) return null else Act.defaultMessenger())

@@ -114,18 +114,28 @@ object A11y {
         if (l.isEmpty()) return false
         var best: AccessibilityNodeInfo? = null
         var bs = 0
+        var bl = Int.MAX_VALUE
         each(r) { n ->
             if (n.isVisibleToUser && !n.isEditable) {
                 for (x in listOf(n.text?.toString(), n.contentDescription?.toString())) {
                     if (x.isNullOrBlank()) continue
-                    val cl = Tx.lc(x)
-                    val s = if (cl == l) 3 else if (cl.startsWith(l)) 2 else if (cl.contains(l)) 1 else 0
-                    if (s > bs) { best = n; bs = s }
+                    val cl = Tx.lc(x).trim()
+                    // «Картинки» точно > «Картинки, 3 новых…» > «…в чате картинки…»; при равенстве — более короткая подпись (это заголовок, а не текст сообщения)
+                    val s = if (cl == l) 4 else if (cl.startsWith(l) && (cl.length == l.length || !cl[l.length].isLetterOrDigit())) 3
+                        else if (cl.startsWith(l)) 2 else if (rx("(?:^|[^а-яa-z0-9])" + Regex.escape(l)).containsMatchIn(cl)) 1 else 0
+                    if (s > bs || (s == bs && s > 0 && cl.length < bl)) { best = n; bs = s; bl = cl.length }
                 }
             }
         }
         val b = best ?: return false
         return clickNode(b)
+    }
+
+    /** Есть ли на экране кнопка «назад» (значит, мы не на главном экране приложения). */
+    fun hasBack(): Boolean = listOf("Назад", "Navigate up", "Back", "Вернуться").any { lb ->
+        val n = find(lb) ?: return@any false
+        val d = Tx.lc((n.contentDescription ?: n.text ?: "").toString())
+        d == Tx.lc(lb)
     }
 
     fun waitItem(label: String, ms: Long): Boolean {
