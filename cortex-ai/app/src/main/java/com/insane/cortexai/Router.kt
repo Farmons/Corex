@@ -24,14 +24,15 @@ object Router {
         return w.any { it in set }
     }
 
-    fun route(text0: String): Reply? {
+    fun route(text0: String, scn: Boolean = true): Reply? {
         val text = text0.trim()
         val lc = Tx.lc(text)
         val t = Tx.numbers(lc.replace(rx("[\"«»“”!?;,]"), " ").replace(rx("\\s+"), " ").trim()).trim(' ', '.')
         if (t.isEmpty()) return null
         pendingAnswer(t)?.let { return it }
+        if (scn) tryAlias(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
-        return tryMemory(text, lc, t) ?: tryIsland(t) ?: tryScenario(t) ?: tryLists(text, lc, t) ?: tryReminder(t)
+        return tryMemory(text, lc, t) ?: tryIsland(t) ?: (if (scn) tryScenario(t) else null) ?: tryLists(text, lc, t) ?: tryReminder(t)
             ?: tryTime(t) ?: tryCalls(text, lc, t) ?: tryMedia(t) ?: tryVolume(t) ?: tryScreen(t) ?: tryTorch(t)
             ?: tryToggles(t) ?: tryInfo(t) ?: tryNotifs(text, lc, t) ?: tryNav(text, lc, t) ?: tryCamera(t)
             ?: tryWeb(t) ?: tryFiles(t) ?: tryCalc(t) ?: tryApps(t) ?: tryHelp(t)
@@ -162,6 +163,31 @@ object Router {
     }
 
     // ───────────── сценарии ─────────────
+    /** «Когда я говорю доброе утро — отправь маме доброе утро и хорошего дня» → своя голосовая команда. */
+    private fun tryAlias(t: String): Reply? {
+        val del = rx("^(?:удали|забудь|убери|отмени)\\s+(?:мою\\s+)?(?:команду|фразу)\\s+(.+)$").find(t)
+        if (del != null) {
+            val ph = del.groupValues[1].trim()
+            val list = Scenarios.load()
+            val gone = list.removeAll { sc -> sc.phrases.any { Tx.numbers(Tx.lc(it)).trim() == ph } }
+            if (!gone) return Reply("Команды «$ph» нет.")
+            Scenarios.save(list)
+            return Reply("Удалил команду «$ph».")
+        }
+        val m = rx("^(?:когда|если)\\s+(?:я\\s+)?(?:говорю|скажу|сказал|произношу)\\s+(.+?)\\s+(?:то\\s+|тогда\\s+)?(?:ты\\s+)?((?:отправь|напиши|передай|скажи|позвони|набери|включи|выключи|открой|запусти|поставь|сделай|прибавь|убавь|найди|покажи|напомни|громкость|яркость)\\s*.*)$").find(t)
+            ?: return null
+        val phrase = m.groupValues[1].trim().trim('-', '—', ' ')
+        val cmd = m.groupValues[2].trim()
+        if (phrase.length < 2 || cmd.isEmpty()) return null
+        val list = Scenarios.load()
+        list.removeAll { sc -> sc.phrases.any { Tx.numbers(Tx.lc(it)).trim() == phrase } }
+        if (list.size >= Scenarios.MAX_SCN) return Reply("Слишком много сценариев (${Scenarios.MAX_SCN}). Удалите лишние на вкладке «Сценарии».")
+        val name = phrase.replaceFirstChar { it.uppercaseChar() }
+        list.add(Scn(name, mutableListOf(phrase), mutableListOf(Step("cmd", cmd))))
+        Scenarios.save(list)
+        return Reply("Запомнил. Скажите «Кортекс, $phrase» — и я выполню: «$cmd». Изменить или удалить можно на вкладке «Сценарии» или командой «удали команду $phrase».")
+    }
+
     private fun tryScenario(t: String): Reply? {
         val list = Scenarios.load()
         val m = rx("^(?:запусти|выполни|включи|начни|запустить)\\s+(?:сценарий|автоматизацию|скрипт)\\s+(.+)").find(t)
@@ -173,7 +199,7 @@ object Router {
             list.firstOrNull { sc ->
                 sc.phrases.any { ph ->
                     val pl = Tx.numbers(Tx.lc(ph)).trim()
-                    pl.isNotEmpty() && (t == pl || (pl.length >= 5 && t.contains(pl)))
+                    pl.isNotEmpty() && (t == pl || (pl.length >= 5 && t.startsWith("$pl ")))
                 }
             }
         }

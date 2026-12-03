@@ -212,6 +212,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
         val box = vbox()
         box.setPadding(dp(20), dp(8), dp(20), 0)
         val hint = when (t) {
+            "cmd" -> "Команда, как вы бы её сказали: отправь маме доброе утро"
             "open" -> "Название приложения"
             "tap" -> "Подпись элемента на экране"
             "point" -> "Координаты: 50%,80% или 540,1800"

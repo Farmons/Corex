@@ -16,6 +16,7 @@ object Scenarios {
     const val MAX_PHRASES = 12
 
     val TYPES: List<Pair<String, String>> = listOf(
+        "cmd" to "Выполнить команду",
         "open" to "Открыть приложение",
         "tap" to "Нажать элемент",
         "point" to "Нажать точку (x%,y%)",
@@ -89,7 +90,7 @@ object Scenarios {
         for ((i, st) in s.steps.withIndex()) {
             val n = i + 1
             when (st.t) {
-                "open", "tap", "type", "wait", "run" -> if (st.a.isBlank()) e.add("Шаг $n: пустой параметр")
+                "cmd", "open", "tap", "type", "wait", "run" -> if (st.a.isBlank()) e.add("Шаг $n: пустой параметр")
                 "swipe" -> if (st.a.trim().lowercase() !in dirs) e.add("Шаг $n: направление (вверх/вниз/влево/вправо)")
                 "point" -> if (!Regex("^\\s*\\d+(\\.\\d+)?%?\\s*,\\s*\\d+(\\.\\d+)?%?\\s*$").matches(st.a)) e.add("Шаг $n: формат «x,y» или «x%,y%»")
                 "pause" -> if (st.n !in 1..30) e.add("Шаг $n: пауза 1–30 с")
@@ -118,8 +119,8 @@ object Scenarios {
         if (depth > 3) return "Слишком глубокая вложенность сценариев."
         val errs = validate(s)
         if (errs.isNotEmpty()) return "Ошибка в сценарии: " + errs.first()
-        if (!A11y.on() && s.steps.any { it.t != "open" && it.t != "pause" && it.t != "var" && it.t != "run" }) return Act.NEED_A11Y
-        return exec(s.steps, 0, s.steps.size, depth, vars, s.name) ?: "Готово."
+        if (!A11y.on() && s.steps.any { it.t != "cmd" && it.t != "open" && it.t != "pause" && it.t != "var" && it.t != "run" }) return Act.NEED_A11Y
+        return exec(s.steps, 0, s.steps.size, depth, vars, s.name) ?: (vars.remove("_out") ?: "Готово.")
     }
 
     private fun block(st: List<Step>, start: Int, open: String, close: String, allowElse: Boolean): Pair<Int, Int> {
@@ -191,8 +192,17 @@ object Scenarios {
                 "var" -> vars[s.a.trim()] = sub(s.b, vars)
                 "run" -> {
                     val target = load().firstOrNull { Tx.lc(it.name) == Tx.lc(s.a).trim() } ?: return "Шаг $num: сценарий «${s.a}» не найден."
-                    val r = run(target, depth + 1, vars)
-                    if (r != "Готово.") return r
+                    if (depth + 1 > 3) return "Слишком глубокая вложенность сценариев."
+                    val errs = validate(target)
+                    if (errs.isNotEmpty()) return "Ошибка в сценарии «${target.name}»: " + errs.first()
+                    val r = exec(target.steps, 0, target.steps.size, depth + 1, vars, target.name)
+                    if (r != null) return r
+                }
+                "cmd" -> {
+                    val c = sub(s.a, vars)
+                    val r = Router.route(c, false) ?: return "Шаг $num: не понял команду «$c»."
+                    if (r.confirm != null) return r.text
+                    vars["_out"] = r.text
                 }
                 "if" -> {
                     val (els, end) = block(st, i, "if", "endif", true)
