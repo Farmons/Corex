@@ -23,6 +23,8 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
     private var lastSession = ""
     private var liveMsg: Msg? = null
     private var liveView: TextView? = null
+    private var lastCount = -1
+    private val chips = hbox()
 
     override val root: View by lazy { build() }
 
@@ -31,15 +33,25 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         r.setBackgroundColor(C.bg)
         // Шапка как в Telegram: аватар, имя, статус, меню
         val head = hbox()
-        head.setBackgroundColor(C.card)
-        head.setPadding(dp(14), dp(10), dp(4), dp(10))
-        val av = tv("C", 18f, C.onAcc, true)
+        head.setBackgroundColor(C.bg)
+        head.setPadding(dp(14), dp(12), dp(4), dp(10))
+        val av = tv("C", 19f, C.onAcc, true)
+        av.typeface = MONO
         av.gravity = Gravity.CENTER
-        av.background = oval(C.accDeep)
-        head.addView(av, lp(dp(42), dp(42), 0f, 0, 0, 12, 0))
+        av.background = circle(0xFFFFFFFF.toInt())
+        val avBox = android.widget.FrameLayout(act)
+        avBox.addView(av, android.widget.FrameLayout.LayoutParams(dp(44), dp(44)))
+        val dot = View(act)
+        dot.background = circle(C.red, 2, C.bg)
+        val dlp = android.widget.FrameLayout.LayoutParams(dp(13), dp(13))
+        dlp.gravity = Gravity.BOTTOM or Gravity.END
+        avBox.addView(dot, dlp)
+        head.addView(avBox, lp(dp(44), dp(44), 0f, 0, 0, 12, 0))
         val titles = vbox()
-        titles.addView(tv("Cortex", 17f, C.text, true))
-        subtitle = tv("", 13f, C.sub)
+        titles.addView(DotText(act, "CORTEX", 2.2f), lp(WRAP, WRAP, 0f, 0, 2, 0, 4))
+        subtitle = tv("", 11f, C.sub)
+        subtitle.typeface = MONO
+        subtitle.letterSpacing = 0.06f
         subtitle.maxLines = 1
         subtitle.ellipsize = android.text.TextUtils.TruncateAt.END
         titles.addView(subtitle)
@@ -47,28 +59,37 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         val more = icon(R.drawable.ic_more, C.sub) { menu() }
         head.addView(more, lp(dp(44), dp(44)))
         r.addView(head, lp())
-        list.setPadding(dp(8), dp(4), dp(8), dp(10))
+        list.setPadding(dp(8), dp(6), dp(8), dp(12))
         scroll.addView(list)
+        scroll.background = Wallpaper(C.bg)
+        scroll.isVerticalScrollBarEnabled = false
         r.addView(scroll, lp(MATCH, 0, 1f))
+        // Быстрые команды над полем ввода (самые частые из истории)
+        val chipsScroll = android.widget.HorizontalScrollView(act)
+        chipsScroll.isHorizontalScrollBarEnabled = false
+        chips.setPadding(dp(8), dp(6), dp(8), dp(2))
+        chipsScroll.addView(chips)
+        chipsScroll.setBackgroundColor(C.bg)
+        r.addView(chipsScroll, lp())
         // Поле ввода как в Telegram: «пилюля» и круглая кнопка микрофон/отправить
         val bar = hbox()
         bar.setPadding(dp(8), dp(6), dp(8), dp(8))
-        bar.setBackgroundColor(C.card)
-        input = edt("Сообщение", "", true)
+        bar.setBackgroundColor(C.bg)
+        input = edt("сообщение_", "", true)
         input.minLines = 1
         input.maxLines = 5
-        input.background = shape(C.accBg, 22)
+        input.background = shape(C.bg, 24, C.line)
         input.setPadding(dp(16), dp(10), dp(16), dp(10))
         input.onChange { updateSend() }
         bar.addView(input, lp(0, WRAP, 1f))
-        sendBtn = icon(R.drawable.ic_mic, C.onAcc) {
+        sendBtn = icon(R.drawable.ic_mic, 0xFFFFFFFF.toInt()) {
             when {
                 Assistant.busy -> Assistant.cancel()
                 input.text.toString().isBlank() -> mic()
                 else -> send()
             }
         }
-        sendBtn.background = oval(C.accDeep)
+        sendBtn.background = ripple(oval(C.red), 23, 0x40FFFFFF)
         sendBtn.setOnLongClickListener { if (input.text.toString().isBlank() && !Assistant.busy) talk(); true }
         bar.addView(sendBtn, lp(dp(46), dp(46), 0f, 8, 0, 0, 0))
         r.addView(bar, lp())
@@ -108,6 +129,26 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
             input.text.toString().isBlank() -> R.drawable.ic_mic
             else -> R.drawable.ic_send
         })
+    }
+
+    private fun fillChips() {
+        chips.removeAllViews()
+        val freq = HashMap<String, Int>()
+        for (h in History.all().take(150)) {
+            val q = h.q.trim()
+            if (q.length in 2..40) freq[q.lowercase()] = (freq[q.lowercase()] ?: 0) + 1
+        }
+        var top = freq.entries.sortedByDescending { it.value }.map { it.key }.take(6)
+        if (top.size < 3) top = (top + listOf("сколько заряда", "включи фонарик", "мои команды", "история", "что ты умеешь")).distinct().take(6)
+        for (q in top) {
+            val label = q.replaceFirstChar { it.uppercaseChar() }
+            val c = tv(label.lowercase(), 12f, C.text)
+            c.typeface = MONO
+            c.setPadding(dp(12), dp(7), dp(12), dp(7))
+            c.background = ripple(shape(C.bg, 16, C.line), 16)
+            c.setOnClickListener { Assistant.submit(label, false) }
+            chips.addView(c, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
+        }
     }
 
     private fun menu() {
@@ -193,8 +234,10 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
         if (s.id != lastSession) { lastSession = s.id; shown = 60 }
         subtitle.text = if (Assistant.busy) "печатает…" else (if (s.temp) "временный чат" else "в сети") +
             (if (Ai.ready()) " · " + Ai.model().ifBlank { "ИИ: авто" }.substringAfterLast('/') else " · без ИИ")
-        subtitle.setTextColor(if (Assistant.busy) C.acc else C.sub)
+        subtitle.text = subtitle.text.toString().uppercase()
+        subtitle.setTextColor(if (Assistant.busy) C.red else C.sub)
         list.removeAllViews()
+        fillChips()
         liveMsg = null
         liveView = null
         if (s.msgs.isEmpty()) list.addView(welcome(), lp(MATCH, WRAP, 0f, 0, 8, 0, 0))
@@ -207,39 +250,69 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
             val day = dayLabel(m.ts)
             if (day != lastDay) {
                 lastDay = day
-                val d = tv(day, 12f, C.text, true)
-                d.setPadding(dp(10), dp(3), dp(10), dp(3))
-                d.background = shape(0x99222226.toInt(), 12)
+                val d = tv(day.uppercase(), 10.5f, C.sub)
+                d.typeface = MONO
+                d.letterSpacing = 0.14f
+                d.setPadding(dp(12), dp(4), dp(12), dp(4))
+                d.background = shape(C.bg, 14, C.line)
                 val dp0 = lp(WRAP, WRAP, 0f, 0, 8, 0, 6)
                 dp0.gravity = Gravity.CENTER_HORIZONTAL
                 list.addView(d, dp0)
             }
             val me = m.role == "user"
-            val p = lp(WRAP, WRAP, 0f, if (me) 56 else 0, 2, if (me) 0 else 56, 2)
+            val nextSame = i + 1 < all.size && all[i + 1].role == m.role && dayLabel(all[i + 1].ts) == day
+            val prevSame = i > from && all[i - 1].role == m.role
+            val p = lp(WRAP, WRAP, 0f, if (me) 52 else 0, if (prevSame) 1 else 6, if (me) 0 else 52, 1)
             p.gravity = if (me) Gravity.END else Gravity.START
-            list.addView(bubble(m), p)
+            val v = bubble(m, !nextSame)
+            list.addView(v, p)
+            if (lastCount >= 0 && i >= lastCount) {
+                v.alpha = 0f
+                v.translationY = dp(14).toFloat()
+                v.animate().alpha(1f).translationY(0f).setDuration(220).start()
+            }
         }
+        lastCount = all.size
         if (Assistant.busy && liveMsg == null) {
-            val t = tv("печатает…", 13f, C.sub)
-            t.setPadding(dp(14), dp(8), dp(14), dp(8))
-            t.background = bubbleBg(false)
-            list.addView(t, lp(WRAP, WRAP, 0f, 0, 4, 0, 0))
+            val dots = TypingDots(act)
+            dots.setPadding(dp(16), dp(12), dp(14), dp(12))
+            dots.background = TailBubble(C.card, false)
+            list.addView(dots, lp(WRAP, WRAP, 0f, 0, 6, 0, 0))
         }
         updateSend()
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun welcome(): View {
-        val c1 = card("С ЧЕГО НАЧАТЬ")
-        c1.addView(tv("Пишите или говорите команды — выполню сам, без интернета. Для вопросов и сложных задач подключите ИИ в настройках.", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
-        for (s in listOf("Сколько заряда?", "Включи фонарик", "Напомни через 10 минут проверить плиту", "Добавь молоко и хлеб в список покупок", "Что ты умеешь?")) {
-            val b = btn(s) { Assistant.submit(s, false) }
-            c1.addView(b, lp(WRAP, WRAP, 0f, 0, 3, 0, 3))
+        val c1 = vbox()
+        c1.gravity = Gravity.CENTER_HORIZONTAL
+        c1.setPadding(dp(20), dp(22), dp(20), dp(18))
+        c1.background = shape(C.bg, 22, C.line)
+        c1.addView(DotText(act, "CORTEX", 4.2f), lp(WRAP, WRAP, 0f, 0, 4, 0, 6))
+        val rd = View(act)
+        rd.background = circle(C.red)
+        c1.addView(rd, lp(dp(8), dp(8), 0f, 0, 2, 0, 8))
+        val d = tv("Скажите «Кортекс» или напишите команду. Большинство команд работает без интернета.", 14f, C.sub)
+        d.gravity = Gravity.CENTER
+        c1.addView(d, lp(MATCH, WRAP, 0f, 0, 6, 0, 14))
+        val tips = listOf(
+            "Отправь маме доброе утро" to "сообщение в мессенджер",
+            "Каждый день в 8:00 включи музыку" to "команда по расписанию",
+            "Сколько 500 долларов в рублях" to "конвертер",
+            "Разбуди в 7 — на работу" to "будильник с подписью")
+        for ((q, hint) in tips) {
+            val row = vbox()
+            row.setPadding(dp(14), dp(10), dp(14), dp(10))
+            row.background = ripple(shape(C.bg, 14, C.line), 14)
+            row.addView(tv(q, 14.5f, C.text, true))
+            row.addView(tv(hint.uppercase(), 10.5f, C.sub).also { it.typeface = MONO; it.letterSpacing = 0.1f })
+            row.setOnClickListener { input.setText(q); input.setSelection(q.length); input.requestFocus() }
+            c1.addView(row, lp(MATCH, WRAP, 0f, 0, 3, 0, 3))
         }
         return c1
     }
 
-    private fun bubble(m: Msg): View {
+    private fun bubble(m: Msg, tail: Boolean = true): View {
         val me = m.role == "user"
         val box = vbox()
         val txt: CharSequence = when {
@@ -256,12 +329,15 @@ class ChatScreen(val act: MainActivity) : Screen(act) {
             }
         }
         val inner = vbox()
-        inner.setPadding(dp(12), dp(7), dp(10), dp(5))
-        inner.background = bubbleBg(me)
-        val t = tv(txt, 15.5f)
+        val tb = TailBubble(if (me) C.me else 0xFF161616.toInt(), me, tail)
+        inner.background = tb
+        inner.setPadding(dp(12) + (if (!me) tb.tailW else 0), dp(8), dp(10) + (if (me) tb.tailW else 0), dp(5))
+        val t = tv(txt, 15.5f, if (me) C.onMe else C.text)
         t.setLineSpacing(0f, 1.1f)
         inner.addView(t, lp(WRAP, WRAP))
-        val time = tv(SimpleDateFormat("HH:mm", Tx.RU).format(Date(m.ts)) + (if (me) "  ✓✓" else ""), 11f, if (me) 0xFFB9A8F0.toInt() else C.sub)
+        val time = tv(SimpleDateFormat("HH:mm", Tx.RU).format(Date(m.ts)) + (if (me) "  ✓✓" else ""), 10.5f, if (me) 0xFF6B6B6B.toInt() else C.sub)
+        time.typeface = MONO
+        time.alpha = 0.9f
         val tp = lp(WRAP, WRAP, 0f, 0, 1, 0, 0)
         tp.gravity = Gravity.END
         inner.addView(time, tp)

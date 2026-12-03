@@ -580,12 +580,13 @@ object Act {
             if (!Lock.ensure()) return Lock.deferCurrent()
             return smsDraft(number, text)
         }
+        if (!graceWait(name, text)) return "Отменил: SMS для $name не отправлено."
         return try {
             @Suppress("DEPRECATION")
             val sm = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(android.telephony.SmsManager::class.java) else android.telephony.SmsManager.getDefault()
             val parts = sm.divideMessage(text)
             if (parts.size > 1) sm.sendMultipartTextMessage(number, null, parts, null, null) else sm.sendTextMessage(number, null, text, null, null)
-            "Отправил SMS: «$text» ($name)."
+            sentText(name, text, " SMS")
         } catch (e: Exception) { "Не удалось отправить SMS: ${e.message}" }
     }
 
@@ -611,6 +612,45 @@ object Act {
     }
 
     // ───────────── сообщения в мессенджерах ─────────────
+    /** Пауза перед отправкой: можно сказать «стоп» или нажать ✕ на островке. true — отправлять. */
+    fun graceWait(who: String, text: String): Boolean {
+        val sec = Prefs.sendDelay
+        if (sec <= 0) return true
+        try {
+            val v = ctx.getSystemService(android.os.Vibrator::class.java)
+            v?.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) { }
+        for (s in sec downTo 1) {
+            Island.show("Отправлю $who через $s… «$text» — скажите «стоп»", (sec - s) * 100 / sec, true, 1500)
+            for (k in 0 until 10) {
+                if (Assistant.cancelFlag) return false
+                Thread.sleep(100)
+            }
+        }
+        return !Assistant.cancelFlag
+    }
+
+    fun sentText(who: String, text: String, via: String = ""): String =
+        if (via.isNotEmpty()) "Отправил$via: «$text» ($who)." else "Отправил сообщение: «$text» ($who)."
+
+    private val MSG_PKGS = listOf("telegram", "whatsapp", "oneme", "vkontakte", "viber", "messenger")
+
+    /** Сейчас на экране открыт чат в мессенджере. */
+    fun inMessengerChat(): Boolean {
+        if (!A11y.on()) return false
+        val p = A11y.pkg()?.lowercase() ?: return false
+        return MSG_PKGS.any { p.contains(it) } && A11y.hasInput()
+    }
+
+    /** Написать в уже открытый чат и отправить. */
+    fun sendHere(text: String): String {
+        if (A11y.type(text, null, true) != "ok") return "Не нашёл поле ввода в открытом чате."
+        if (!graceWait("в этот чат", text)) return "Отменил отправку — текст остался в поле ввода."
+        A11y.waitAny(SEND, 1500)
+        val sent = SEND.any { A11y.clickItem(it) } || A11y.clickLabel("send")
+        return if (sent) sentText("в открытый чат", text) else "Вписал текст — кнопку «Отправить» не нашёл, нажмите сами."
+    }
+
     private val SEND = listOf("Отправить", "Send", "Отправка", "Поделиться", "Готово")
 
     private fun messengerApp(app: String): AppInfo? {
@@ -629,7 +669,16 @@ object Act {
         lastApp = a.label
         if (!A11y.on()) return "Открыл ${a.label} — найдите чат «$c» сами (или включите службу CORTEX в спецвозможностях, тогда открою сам)."
         A11y.waitPkg(a.pkg, 4000)
-        Thread.sleep(300)
+        Thread.sleep(400)
+        // Мессенджер открылся сразу внутри какого-то чата
+        if (A11y.hasInput()) {
+            if (A11y.find(c) != null) return "Чат с $c уже открыт."
+            for (k in 0 until 3) {
+                if (!A11y.hasInput()) break
+                A11y.global(AccessibilityService.GLOBAL_ACTION_BACK)
+                Thread.sleep(400)
+            }
+        }
         if (A11y.waitItem(c, 1500)) return "Открыл чат с $c в ${a.label}."
         // Нет в списке — ищем через поиск
         if (A11y.clickItem("Поиск") || A11y.clickItem("Search") || A11y.clickLabel("search")) {
@@ -670,8 +719,9 @@ object Act {
         if (!started) return "Не удалось открыть чат."
         if (!A11y.on()) return "Открыл переписку с текстом — нажмите «Отправить» сами."
         A11y.waitAny(SEND, 3500)
+        if (!graceWait(contact, text)) return "Отменил отправку для $contact — текст остался в поле ввода."
         val sent = SEND.any { A11y.clickItem(it) } || A11y.clickLabel("send")
-        return if (sent) "Отправил сообщение: «$text» ($contact)." else "Открыл переписку с текстом — кнопку «Отправить» не нашёл, нажмите сами."
+        return if (sent) sentText(contact, text) else "Открыл переписку с текстом — кнопку «Отправить» не нашёл, нажмите сами."
     }
 
     // ───────────── медиа ─────────────
@@ -725,9 +775,10 @@ object Act {
     fun setAlarm(h: Int, m: Int, msg: String, days: List<Int>?): String {
         val i = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, h).putExtra(AlarmClock.EXTRA_MINUTES, m)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, msg).putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, msg).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         if (days != null) i.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
-        return if (launch(i)) String.format(Locale.US, "Открыл часы: будильник на %02d:%02d — подтвердите там.", h, m) else "Не нашёл приложение «Часы»."
+        val rep = if (days == null) "" else if (days.size == 7) " (каждый день)" else " (по будням)"
+        return if (launch(i)) String.format(Locale.US, "Будильник на %02d:%02d — «%s»%s.", h, m, msg, rep) else "Не нашёл приложение «Часы»."
     }
 
     fun setTimer(seconds: Int, msg: String): String {

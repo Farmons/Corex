@@ -33,6 +33,7 @@ object Router {
         if (scn) tryAlias(t)?.let { return it }
         if (scn) tryChain(t)?.let { return it }
         tryOpenChat(t)?.let { return it }
+        tryHere(t)?.let { return it }
         tryTools(t)?.let { return it }
         if (!t.startsWith("запомни")) autoMemory(text)
         return tryMemory(text, lc, t) ?: tryIsland(t) ?: (if (scn) tryScenario(t) else null) ?: tryLists(text, lc, t) ?: tryReminder(t)
@@ -195,7 +196,7 @@ object Router {
             }
         }
         if (rx("^(?:мои команды|какие (?:у меня )?(?:есть )?(?:мои )?команды|список (?:моих )?команд|покажи (?:мои )?команды|что ты запомнил из команд)$").matches(t)) {
-            val mine = Scenarios.load().filter { it.steps.size == 1 && it.steps[0].t == "cmd" && it.phrases.isNotEmpty() }
+            val mine = Scenarios.load().filter { it.steps.size == 1 && (it.steps[0].t == "cmd" || it.steps[0].t == "reply") && it.phrases.isNotEmpty() }
             if (mine.isEmpty()) return Reply("Своих команд пока нет. Скажите, например: «Когда я говорю доброе утро, отправь маме доброе утро».")
             return Reply("Ваши команды (вкладка «Команды»):\n" + mine.joinToString("\n") { "• «${it.phrases[0]}» → ${it.steps[0].a}" })
         }
@@ -207,6 +208,20 @@ object Router {
             if (!gone) return Reply("Команды «$ph» нет.")
             Scenarios.save(list)
             return Reply("Удалил команду «$ph».")
+        }
+        // «Когда я говорю как дела — отвечай отлично, а у тебя?» → свой ответ Cortex
+        val rp = rx("^(?:когда|если)\\s+(?:я\\s+)?(?:говорю|скажу|сказал|спрашиваю|спрошу|пишу)\\s+(.+?)\\s+(?:то\\s+|тогда\\s+)?(?:ты\\s+)?(?:отвечай|ответь|говори|скажи мне)\\s+(?:мне\\s+)?(.+)$").find(t)
+        if (rp != null) {
+            val phrase = rp.groupValues[1].trim().trim('-', '—', ' ')
+            val ans = rp.groupValues[2].trim().replaceFirstChar { it.uppercaseChar() }
+            if (phrase.length >= 2 && ans.isNotEmpty()) {
+                val list = Scenarios.load()
+                list.removeAll { sc -> sc.phrases.any { Tx.numbers(Tx.lc(it)).trim() == phrase } }
+                if (list.size >= Scenarios.MAX_SCN) return Reply("Слишком много сценариев (${Scenarios.MAX_SCN}). Удалите лишние на вкладке «Команды».")
+                list.add(Scn(phrase.replaceFirstChar { it.uppercaseChar() }, mutableListOf(phrase), mutableListOf(Step("reply", ans))))
+                Scenarios.save(list)
+                return Reply("Запомнил. На «$phrase» буду отвечать: «$ans».")
+            }
         }
         val m = rx("^(?:когда|если)\\s+(?:я\\s+)?(?:говорю|скажу|сказал|произношу)\\s+(.+?)\\s+(?:то\\s+|тогда\\s+)?(?:ты\\s+)?((?:отправь|напиши|передай|скажи|позвони|набери|включи|выключи|открой|запусти|поставь|сделай|прибавь|убавь|найди|покажи|напомни|громкость|яркость)\\s*.*)$").find(t)
             ?: return null
@@ -240,7 +255,10 @@ object Router {
         if (m != null && s == null) return Reply("Сценарий «${m.groupValues[1]}» не найден.")
         if (s == null) return null
         Island.show("Сценарий: " + s.name, 0, true)
-        return Reply("Сценарий «${s.name}»: " + Scenarios.run(s))
+        val out = Scenarios.run(s)
+        // Свои команды и ответы — без приписки «Сценарий …»
+        if (m == null && s.steps.size == 1 && (s.steps[0].t == "cmd" || s.steps[0].t == "reply")) return Reply(out)
+        return Reply("Сценарий «${s.name}»: " + out)
     }
 
     // ───────────── списки ─────────────
@@ -338,8 +356,18 @@ object Router {
     }
 
     // ───────────── будильник, таймер, события ─────────────
+    /** Подпись будильника: «разбуди в 7 — на работу» → «На работу». */
+    private fun alarmLabel(t: String): String {
+        var s = Tx.stripTime(t)
+        s = s.replace(rx("^(?:поставь|заведи|установи|сделай|создай)\\s+"), "")
+            .replace(rx("(?:^|\\s)(?:будильник|разбуди меня|разбуди|подними меня|на|в|по будням|в будни|каждый день|ежедневно)(?=\\s|$)"), " ")
+            .replace(rx("^\\s*(?:с подписью|подпись|с названием|название|чтобы|-|—)\\s*"), "")
+            .replace(rx("\\s+"), " ").trim().trim('-', '—', ':', ' ')
+        return if (s.length >= 2) s.replaceFirstChar { it.uppercaseChar() } else "Cortex"
+    }
+
     private fun tryTime(t: String): Reply? {
-        if (t.has("будильник")) {
+        if (t.has("будильник") || rx("^(?:разбуди|подними)(?:\\s+меня)?\\s").containsMatchIn(t)) {
             if (t.has("отмени", "удали", "выключи", "покажи", "какие")) {
                 return Reply(if (Act.launch(Intent(AlarmClock.ACTION_SHOW_ALARMS))) "Открыл будильники." else "Не нашёл приложение «Часы».")
             }
@@ -350,12 +378,12 @@ object Router {
                 else -> null
             }
             val c = Tx.clock(t)
-            if (c != null) return Reply(Act.setAlarm(c.h, c.m, "CORTEX", days))
+            if (c != null) return Reply(Act.setAlarm(c.h, c.m, alarmLabel(t), days))
             val d = Tx.duration(t)
             if (d != null) {
                 val cal = Calendar.getInstance()
                 cal.timeInMillis = System.currentTimeMillis() + d
-                return Reply(Act.setAlarm(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), "CORTEX", null))
+                return Reply(Act.setAlarm(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), alarmLabel(t), null))
             }
             return Reply("На какое время поставить будильник? Например: «будильник на 7:30».")
         }
@@ -406,6 +434,22 @@ object Router {
 
     private val SAME = rx("^(?:тоже самое|то же самое|то же|тоже|это же|такое же|такое же сообщение|то же сообщение|его же)$")
     private val VERB = "(?:открой|отправь|напиши|передай|выйди|закрой|вернись|запусти|включи|выключи|позвони|набери|поставь|сделай|скажи|зайди|перейди)"
+
+    @Volatile private var lastHere = ""
+
+    /** Чат уже открыт в мессенджере: «напиши привет» → пишем прямо сюда. */
+    private fun tryHere(t: String): Reply? {
+        val m = rx("^(?:напиши|отправь|ответь|скажи|передай)\\s+(?:(?:ему|ей|им|сюда|тут|здесь)\\s+)?(.+)$").find(t) ?: return null
+        if (!Act.inMessengerChat()) return null
+        var rest = m.groupValues[1].trim().replace(rx("^(?:что\\s+)"), "")
+        val w = rest.split(' ', limit = 2)
+        // «напиши маме привет» — это другому человеку, пусть обработает обычная команда
+        if (w.size == 2 && w[0] !in setOf("привет", "пока", "спасибо", "ок", "окей", "да", "нет") && Act.contacts(w[0]).isNotEmpty()) return null
+        if (SAME.matches(rest)) rest = lastHere
+        if (rest.isBlank()) return Reply("Что написать?")
+        lastHere = rest
+        return Reply(Act.sendHere(rest.replaceFirstChar { it.uppercaseChar() }))
+    }
 
     /** «Открой макс с чатом назар», «открой чат с олей в телеграме», «зайди в переписку с мамой». */
     private fun tryOpenChat(t: String): Reply? {
@@ -560,6 +604,12 @@ object Router {
             if (!Act.musicActive()) return Reply("Музыка уже на паузе.")
             Act.mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
             return Reply("Пауза.")
+        }
+        if (rx("^(?:включи|поставь|запусти|продолжи|верни)\\s+(?:мою\\s+|мой\\s+)?(?:последн[а-я]+|прошл[а-я]+|вчерашн[а-я]+)\\s+(?:песн[а-я]*|трек|музык[а-я]*|плейлист|альбом)|^(?:включи\\s+)?(?:то|что)\\s+(?:что\\s+)?играл[оа]?(?:\\s+вчера|\\s+раньше|\\s+последн[а-я]+)?$").containsMatchIn(t)) {
+            if (Act.musicActive()) return Reply("Музыка уже играет.")
+            Act.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            Thread.sleep(1500)
+            return Reply(if (Act.musicActive()) "Включаю последний трек." else "Плеер не ответил. Откройте приложение с музыкой один раз — потом команда будет его включать.")
         }
         if (rx("^(?:старт|play|продолжи(?: видео| музыку| трек)?|продолжай|играй дальше|возобнови.*|включи музыку|запусти музыку|играй|воспроизведи)$").matches(t)) {
             if (Act.musicActive()) return Reply("Музыка уже играет.")

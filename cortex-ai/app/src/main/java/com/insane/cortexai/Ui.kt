@@ -24,28 +24,36 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
-/** Спокойная тёмная тема: нейтральные серые поверхности, один сдержанный фиолетовый акцент. */
+/** Стиль «Nothing»: чистый чёрный, белый, серые линии и один фиолетовый акцент. */
 object C {
-    val bg = 0xFF0E0E12.toInt()
-    val card = 0xFF19191E.toInt()
-    val line = 0xFF26262B.toInt()
-    val text = 0xFFEDEDEF.toInt()
-    val sub = 0xFF8E8E96.toInt()
-    val acc = 0xFFA78BFA.toInt()
-    val accDeep = 0xFF7C5CE0.toInt()
-    val accBg = 0xFF222226.toInt()
-    val onAcc = 0xFFFFFFFF.toInt()
-    val bad = 0xFFF87171.toInt()
-    val me = 0xFF3D2F73.toInt()
+    val bg = 0xFF000000.toInt()
+    val card = 0xFF111111.toInt()
+    val line = 0xFF2A2A2A.toInt()
+    val text = 0xFFFFFFFF.toInt()
+    val sub = 0xFF8A8A8A.toInt()
+    val acc = 0xFF9B6BFF.toInt()
+    val accDeep = 0xFFFFFFFF.toInt()
+    val accBg = 0xFF141414.toInt()
+    val onAcc = 0xFF000000.toInt()
+    val bad = 0xFFFF5C7A.toInt()
+    val me = 0xFFFFFFFF.toInt()
+    val onMe = 0xFF000000.toInt()
+    /** Главный акцент (раньше красный, теперь фиолетовый). */
+    val red = 0xFF9B6BFF.toInt()
 }
 
 val MEDIUM: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 
-/** Сплошная заливка акцентом (без градиентов). */
-fun grad(r: Int = 12): GradientDrawable {
+/** Моноширинный шрифт для подписей (JetBrains Mono, лицензия OFL, с кириллицей). */
+val MONO: Typeface by lazy {
+    try { App.inst.resources.getFont(R.font.jbmono) } catch (e: Exception) { Typeface.MONOSPACE }
+}
+
+/** Главная кнопка в стиле Nothing: белая «пилюля». */
+fun grad(r: Int = 20): GradientDrawable {
     val g = GradientDrawable()
     g.setColor(C.accDeep)
-    g.cornerRadius = dp(minOf(r, 12)).toFloat()
+    g.cornerRadius = dp(r).toFloat()
     return g
 }
 
@@ -140,8 +148,8 @@ interface Ui {
     fun btn(label: String, primary: Boolean = false, onClick: () -> Unit): TextView {
         val t = tv(label, 14f, if (primary) C.onAcc else C.text, true)
         t.gravity = Gravity.CENTER
-        t.setPadding(dp(14), dp(9), dp(14), dp(9))
-        t.background = if (primary) grad(10) else shape(C.accBg, 10, C.line)
+        t.setPadding(dp(16), dp(10), dp(16), dp(10))
+        t.background = ripple(if (primary) grad(20) else shape(C.bg, 20, C.line), 20, if (primary) 0x33000000 else 0x26FFFFFF)
         t.setOnClickListener { onClick() }
         return t
     }
@@ -150,6 +158,7 @@ interface Ui {
         val t = tv(label, 13f, C.sub, true)
         t.gravity = Gravity.CENTER
         t.setPadding(dp(10), dp(8), dp(10), dp(8))
+        t.background = ripple(null, 10)
         t.setOnClickListener { onClick() }
         return t
     }
@@ -162,7 +171,7 @@ interface Ui {
         e.setTextColor(C.text)
         e.setHintTextColor(C.sub)
         e.setPadding(dp(12), dp(10), dp(12), dp(10))
-        e.background = shape(C.bg, 10, C.line)
+        e.background = shape(C.bg, 14, C.line)
         e.inputType = if (pw) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         else if (multi) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         else InputType.TYPE_CLASS_TEXT
@@ -185,11 +194,13 @@ interface Ui {
 
     fun card(title: String? = null): LinearLayout {
         val l = vbox()
-        l.setPadding(dp(14), dp(12), dp(14), dp(12))
-        l.background = shape(C.card, 12)
+        l.setPadding(dp(16), dp(14), dp(16), dp(14))
+        l.background = shape(C.bg, 18, C.line)
         if (title != null) {
-            val t = if (title == title.uppercase()) title.lowercase().replaceFirstChar { it.uppercaseChar() } else title
-            l.addView(tv(t, 14f, C.acc, true), lp(MATCH, WRAP, 0f, 0, 0, 0, 8))
+            val t = tv(title.uppercase(), 11.5f, C.sub)
+            t.typeface = MONO
+            t.letterSpacing = 0.14f
+            l.addView(t, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
         }
         return l
     }
@@ -233,8 +244,8 @@ interface Ui {
         val sw = Switch(c)
         sw.isChecked = get()
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.thumbTintList = ColorStateList(states, intArrayOf(C.acc, 0xFF8B8B9B.toInt()))
-        sw.trackTintList = ColorStateList(states, intArrayOf(0xFF4A3D7A.toInt(), 0xFF2C2C31.toInt()))
+        sw.thumbTintList = ColorStateList(states, intArrayOf(0xFFFFFFFF.toInt(), 0xFF8A8A8A.toInt()))
+        sw.trackTintList = ColorStateList(states, intArrayOf(C.red, 0xFF2A2A2A.toInt()))
         sw.setOnCheckedChangeListener { _, v -> set(v) }
         row.addView(sw, lp(WRAP, WRAP))
         return row
@@ -252,7 +263,7 @@ interface Ui {
                 val on = get() == v
                 val b = tv(label, 13f, if (on) C.onAcc else C.text, true)
                 b.setPadding(dp(12), dp(7), dp(12), dp(7))
-                b.background = if (on) grad(8) else shape(C.accBg, 8, C.line)
+                b.background = if (on) grad(16) else shape(C.bg, 16, C.line)
                 b.setOnClickListener { set(v); render() }
                 row.addView(b, lp(WRAP, WRAP, 0f, 0, 0, 8, 0))
             }
@@ -280,6 +291,7 @@ interface Ui {
         box.setPadding(0, dp(10), 0, dp(10))
         box.addView(tv(title, 15f, C.text, true))
         if (sub != null) box.addView(tv(sub, 12f, C.sub))
+        box.background = ripple(null, 8)
         box.setOnClickListener { onClick() }
         return box
     }
@@ -291,7 +303,7 @@ interface Ui {
         box.addView(label)
         val sb = android.widget.SeekBar(c)
         sb.progressTintList = ColorStateList.valueOf(C.acc)
-        sb.thumbTintList = ColorStateList.valueOf(C.acc)
+        sb.thumbTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
         sb.max = max - min
         sb.progress = get() - min
         sb.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {

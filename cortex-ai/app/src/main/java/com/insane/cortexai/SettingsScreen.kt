@@ -24,9 +24,13 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         val r = vbox()
         r.setBackgroundColor(C.bg)
         val head = hbox()
-        head.setPadding(dp(16), dp(12), dp(12), dp(8))
-        head.addView(tv("Настройки", 20f, C.text, true), lp(0, WRAP, 1f))
-        r.addView(head, lp())
+        head.setPadding(dp(18), dp(14), dp(12), dp(12))
+        head.setBackgroundColor(C.bg)
+        val hcol = vbox()
+        hcol.addView(DotText(act, "НАСТРОЙКИ", 2.4f), lp(WRAP, WRAP, 0f, 0, 2, 0, 6))
+        hcol.addView(tv("ГОЛОС, ИИ, РАЗРЕШЕНИЯ И ВИД", 11.5f, C.sub).also { it.typeface = MONO; it.letterSpacing = 0.08f })
+        head.addView(hcol, lp(0, WRAP, 1f))
+        r.addView(head, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
         body.setPadding(dp(12), 0, dp(12), dp(24))
         r.addView(scroll(body), lp(MATCH, 0, 1f))
         return r
@@ -224,6 +228,8 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
         }
         c1.addView(choiceRow("Мессенджер для «Отправь маме …»", listOf("" to "Авто", "telegram" to "Telegram", "whatsapp" to "WhatsApp", "max" to "MAX", "vk" to "VK", "viber" to "Viber", "sms" to "SMS"),
             { Prefs.msgApp }, { Prefs.msgApp = it }))
+        c1.addView(choiceRow("Пауза перед отправкой (можно сказать «стоп»)", listOf("0" to "Нет", "3" to "3 с", "5" to "5 с"),
+            { Prefs.sendDelay.toString() }, { Prefs.sendDelay = it.toInt() }))
         c1.addView(switchRow("Спрашивать перед отправкой", "Выключено — сообщение уходит сразу", { Prefs.msgConfirm }, { Prefs.msgConfirm = it }))
         c1.addView(switchRow("Озвучивать ответы", "Читать ответы вслух", { Prefs.speak }, { Prefs.speak = it }))
         c1.addView(switchRow("Продолжать диалог без нажатий", "После ответа снова слушать (кнопка «Диалог» в чате)", { Prefs.contDialog }, { Prefs.contDialog = it }))
@@ -365,7 +371,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("Cortex 0.4.0 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.6.1 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)

@@ -90,6 +90,7 @@ object Prefs {
     var speak by PB("speak", false)
     var msgApp by PS("lastMsgApp", "")
     var msgConfirm by PB("msgConfirm", false)
+    var sendDelay by PI("sendDelay", 3)
     var wake by PB("wake", false)
     var wakeTwoStep by PB("wakeTwoStep", false)
     var voiceLang by PS("voiceLang", "ru")

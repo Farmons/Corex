@@ -18,10 +18,14 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
         val r = vbox()
         r.setBackgroundColor(C.bg)
         val head = hbox()
-        head.setPadding(dp(16), dp(12), dp(12), dp(8))
-        head.addView(tv("Команды и сценарии", 20f, C.text, true), lp(0, WRAP, 1f))
+        head.setPadding(dp(18), dp(14), dp(12), dp(12))
+        head.setBackgroundColor(C.bg)
+        val hcol = vbox()
+        hcol.addView(DotText(act, "КОМАНДЫ", 2.4f), lp(WRAP, WRAP, 0f, 0, 2, 0, 6))
+        hcol.addView(tv("СВОИ ФРАЗЫ, РАСПИСАНИЕ И ИСТОРИЯ", 11.5f, C.sub).also { it.typeface = MONO; it.letterSpacing = 0.08f })
+        head.addView(hcol, lp(0, WRAP, 1f))
         head.addView(btn("Новый", true) { newScenario() }, lp(WRAP, WRAP, 0f, 0, 0, 6, 0))
-        r.addView(head, lp())
+        r.addView(head, lp(MATCH, WRAP, 0f, 0, 0, 0, 10))
         val tools = hbox()
         tools.setPadding(dp(12), 0, dp(12), dp(8))
         tools.addView(btn("Импорт JSON") { importJson() }, lp(WRAP, WRAP, 0f, 0, 0, 8, 0))
@@ -32,7 +36,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
         return r
     }
 
-    private fun isAlias(s: Scn): Boolean = s.steps.size == 1 && s.steps[0].t == "cmd" && s.phrases.isNotEmpty()
+    private fun isAlias(s: Scn): Boolean = s.steps.size == 1 && (s.steps[0].t == "cmd" || s.steps[0].t == "reply") && s.phrases.isNotEmpty()
 
     /** Карточка «Мои голосовые команды»: фраза → что выполнить. */
     private fun commandsCard(all: MutableList<Scn>) {
@@ -46,7 +50,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
             val row = hbox()
             val txt = vbox()
             txt.addView(tv("«" + s.phrases.joinToString("», «") + "»", 15f, C.text, true))
-            txt.addView(tv("→ " + s.steps[0].a, 13f, C.acc))
+            txt.addView(tv((if (s.steps[0].t == "reply") "отвечу: " else "→ ") + s.steps[0].a, 13f, C.acc))
             row.addView(txt, lp(0, WRAP, 1f))
             row.addView(btn("Запустить") { run(s) }, lp(WRAP, WRAP, 0f, 6, 0, 0, 0))
             row.addView(btn("Изменить") {
@@ -318,6 +322,7 @@ class ScenariosScreen(val act: MainActivity) : Screen(act) {
         box.setPadding(dp(20), dp(8), dp(20), 0)
         val hint = when (t) {
             "cmd" -> "Команда, как вы бы её сказали: отправь маме доброе утро"
+            "reply" -> "Что ответить: отлично, а у тебя?"
             "open" -> "Название приложения"
             "tap" -> "Подпись элемента на экране"
             "point" -> "Координаты: 50%,80% или 540,1800"

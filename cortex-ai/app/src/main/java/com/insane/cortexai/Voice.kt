@@ -193,6 +193,10 @@ object Voice {
             return
         }
         val t = Tx.lc(text).trim()
+        if (Assistant.busy && t.trim(' ', '.', '!') in setOf("стоп", "отмена", "отмени", "не надо", "не отправляй", "хватит", "кортекс стоп")) {
+            Assistant.cancel()
+            return
+        }
         val now = System.currentTimeMillis()
         if (now < followUntil) {
             followUntil = 0

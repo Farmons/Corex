@@ -38,16 +38,18 @@ class MainActivity : Activity(), Ui {
         divider.setBackgroundColor(C.line)
         root.addView(divider, lp(MATCH, 1))
         val bar = hbox()
-        bar.setBackgroundColor(C.card)
+        bar.setBackgroundColor(C.bg)
         screens = listOf(ChatScreen(this), ScenariosScreen(this), OrganizerScreen(this), SettingsScreen(this))
         val names = listOf("Чат", "Команды", "Дела", "Настройки")
         for ((i, n) in names.withIndex()) {
-            val t = tv(n, 13f, C.sub, true)
+            val t = tv(n.uppercase(), 11.5f, C.sub)
+            t.typeface = MONO
+            t.letterSpacing = 0.12f
             t.gravity = Gravity.CENTER
-            t.setPadding(0, dp(11), 0, dp(11))
+            t.setPadding(0, dp(12), 0, dp(12))
             t.setOnClickListener { closeOverlays(); show(i) }
             tabViews.add(t)
-            bar.addView(t, lp(0, WRAP, 1f, 6, 6, 6, 6))
+            bar.addView(t, lp(0, WRAP, 1f, 8, 4, 8, 4))
         }
         root.addView(bar, lp())
         setContentView(root)
@@ -55,13 +57,23 @@ class MainActivity : Activity(), Ui {
         handle(intent)
     }
 
+    /** Активная вкладка в стиле Nothing: красная точка под словом. */
+    private fun tabMark(): android.graphics.drawable.Drawable {
+        val dot = circle(C.red)
+        val ld = android.graphics.drawable.LayerDrawable(arrayOf(dot))
+        ld.setLayerGravity(0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        ld.setLayerSize(0, dp(5), dp(5))
+        ld.setLayerInsetBottom(0, dp(2))
+        return ripple(ld, 12)
+    }
+
     fun show(i: Int) {
         cur = i
         body.removeAllViews()
         body.addView(screens[i].root, FrameLayout.LayoutParams(MATCH, MATCH))
         for ((k, t) in tabViews.withIndex()) {
-            t.setTextColor(if (k == i) C.acc else C.sub)
-            t.background = null
+            t.setTextColor(if (k == i) C.text else C.sub)
+            t.background = if (k == i) tabMark() else ripple(null, 12)
         }
         screens[i].onShow()
     }

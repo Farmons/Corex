@@ -10,3 +10,5 @@ APK собирается на GitHub: файл `.github/workflows/cortex-app.yml
 Подпись постоянная (`cortex-ai/app/cortex.keystore`), поэтому новые сборки ставятся поверх старой с сохранением настроек.
 
 Первый запуск: Настройки → Разрешения (мастер), Настройки → Голос → «Скачать модель», Настройки → ИИ → ключ.
+
+Шрифт JetBrains Mono (res/font/jbmono.ttf) — SIL Open Font License 1.1, https://github.com/JetBrains/JetBrainsMono

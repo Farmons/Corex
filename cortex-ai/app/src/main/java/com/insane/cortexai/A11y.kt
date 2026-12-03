@@ -104,6 +104,9 @@ object A11y {
         return tapPoint(rc.exactCenterX(), rc.exactCenterY())
     }
 
+    /** На экране есть поле ввода (например, открыт чат). */
+    fun hasInput(): Boolean = firstEditable(root()) != null
+
     /** Нажать элемент с текстом, пропуская поля ввода (чтобы не попасть в строку поиска). */
     fun clickItem(label: String): Boolean {
         val r = root() ?: return false
