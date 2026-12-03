@@ -33,7 +33,24 @@ object Ai {
     }
 
     /** Настроен ли ИИ (ключ для облачных сервисов; для локального сервера ключ не нужен). */
-    fun ready(): Boolean = Prefs.aiKey.isNotBlank() || !Prefs.aiBase.contains("openrouter")
+    /** По виду ключа сами выбираем правильный сервис: ключ Gemini (AIza…) никогда не уйдёт в OpenAI. */
+    fun fixBase() {
+        val k = Prefs.aiKey.trim()
+        val want = when {
+            k.startsWith("sk-ant-") -> "https://api.anthropic.com/v1"
+            k.startsWith("AIza") -> "https://generativelanguage.googleapis.com/v1beta/openai"
+            k.startsWith("sk-or-") -> "https://openrouter.ai/api/v1"
+            k.startsWith("gsk_") -> "https://api.groq.com/openai/v1"
+            else -> return
+        }
+        if (Prefs.aiBase.trimEnd('/') != want) {
+            Prefs.aiBase = want
+            Prefs.put("aiAutoPick", "")
+            if (Prefs.aiModel.contains("gpt") || Prefs.aiModel.contains("/") && !want.contains("openrouter") && !Prefs.aiModel.startsWith("models/")) Prefs.aiModel = "auto"
+        }
+    }
+
+    fun ready(): Boolean { fixBase(); return Prefs.aiKey.isNotBlank() || !Prefs.aiBase.contains("openrouter") }
 
     /** Выбранная модель. «Авто»: OpenRouter — openrouter/auto, остальные — быстрая модель, найденная автоматически. */
     fun model(): String {
@@ -66,11 +83,19 @@ object Ai {
             ?: best(rx("(^|/)gpt-[0-9.]+o?-mini$"))
             ?: ms.firstOrNull { it.contains("llama-3.3-70b") }
             ?: ms.firstOrNull { it.contains("instant") }
+            ?: ms.firstOrNull { it == "qwen-plus" || it == "qwen-turbo" }
             ?: ms.firstOrNull { it.contains("flash") || it.contains("mini") || it.contains("haiku") }
             ?: ms.firstOrNull()
     }
 
     fun autoPick(): String {
+        // Для Claude и Qwen берём проверенные быстрые модели сразу, без запроса списка
+        val fixed = when {
+            Prefs.aiBase.contains("anthropic") -> "claude-haiku-5-5"
+            Prefs.aiBase.contains("dashscope") -> "qwen-plus"
+            else -> null
+        }
+        if (fixed != null) { Prefs.put("aiAutoPick", fixed); return fixed }
         val ms = models().map { it.removePrefix("models/") }
         val pick = pickFast(ms) ?: throw RuntimeException("Не удалось выбрать модель автоматически — выберите её в Настройки → ИИ.")
         Prefs.put("aiAutoPick", pick)
@@ -93,11 +118,16 @@ object Ai {
     }
 
     private fun open(path: String, timeoutMs: Int): HttpURLConnection {
+        fixBase()
         val c = URL(Prefs.aiBase.trimEnd('/') + path).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = timeoutMs
         if (Prefs.aiKey.isNotBlank()) c.setRequestProperty("Authorization", "Bearer " + Prefs.aiKey)
         if (Prefs.aiBase.contains("openrouter")) c.setRequestProperty("X-Title", "CORTEX")
+        if (Prefs.aiBase.contains("anthropic") && Prefs.aiKey.isNotBlank()) {
+            c.setRequestProperty("x-api-key", Prefs.aiKey)
+            c.setRequestProperty("anthropic-version", "2023-06-01")
+        }
         return c
     }
 
@@ -135,6 +165,7 @@ object Ai {
         if (stream) b.put("stream", true)
         val mt = Prefs.aiMaxTokens
         if (mt > 0) b.put(Prefs.s("aiTokParam", "max_tokens"), mt)
+        else if (Prefs.aiBase.contains("anthropic")) b.put("max_tokens", 4096) // Claude требует лимит ответа
         return b
     }
 

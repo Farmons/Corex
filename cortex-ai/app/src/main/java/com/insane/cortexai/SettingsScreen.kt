@@ -66,6 +66,8 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
             "OpenAI" to "https://api.openai.com/v1",
             "DeepSeek" to "https://api.deepseek.com/v1",
             "Gemini" to "https://generativelanguage.googleapis.com/v1beta/openai",
+            "Claude" to "https://api.anthropic.com/v1",
+            "Qwen" to "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
             "Groq" to "https://api.groq.com/openai/v1"
         )
         val row = hbox()
@@ -371,7 +373,7 @@ class SettingsScreen(val act: MainActivity) : Screen(act) {
 
     private fun about() {
         val c1 = card("О ПРИЛОЖЕНИИ")
-        c1.addView(tv("Cortex 0.6.1 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
+        c1.addView(tv("Cortex 0.6.3 — голосовой ассистент для Android: локальные команды без интернета, ИИ-чат с управлением телефоном, сценарии, «островок».", 13f, C.sub), lp(MATCH, WRAP, 0f, 0, 0, 0, 6))
         c1.addView(tv("Приватность: ключ ИИ, чаты, память и списки хранятся только на телефоне. Тексты уведомлений нигде не сохраняются. В ИИ уходит только то, что вы пишете, и (по вашей команде) текст экрана.", 12f, C.sub))
         c1.addView(actionRow("Что умею (полный список команд)", null) {
             val t = tv(Help.FULL, 14f)
