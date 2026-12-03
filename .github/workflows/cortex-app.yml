@@ -37,11 +37,26 @@ jobs:
           unzip -q /tmp/gradle.zip -d "$HOME"
           echo "$HOME/gradle-8.9/bin" >> "$GITHUB_PATH"
 
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('cortex-ai/**/*.gradle.kts', 'cortex-ai/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
       - name: Build APK
         working-directory: cortex-ai
         run: |
           set -o pipefail
-          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          for i in 1 2 3; do
+            if gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"; then exit 0; fi
+            if ! grep -qE "Could not (GET|resolve|get resource)|429|Too Many Requests|timed out" "$GITHUB_WORKSPACE/build.log"; then exit 1; fi
+            echo "Сеть подвела (попытка $i), жду и пробую снова…"
+            sleep $((i * 40))
+          done
+          exit 1
 
       - name: Error summary
         if: failure()
