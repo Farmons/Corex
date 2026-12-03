@@ -11,8 +11,8 @@ android {
         applicationId = "com.insane.cortexai"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "0.6.4"
+        versionCode = 19
+        versionName = "0.6.5"
         ndk { abiFilters.add("arm64-v8a") }
     }
 

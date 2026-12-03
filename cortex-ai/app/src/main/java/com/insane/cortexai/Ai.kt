@@ -102,8 +102,34 @@ object Ai {
         return pick
     }
 
+    /** Временная перегрузка сервера (503/429/«high demand») — стоит повторить или взять другую модель. */
+    fun transient(e: Exception): Boolean {
+        val m = (e.message ?: "").lowercase()
+        return m.contains("(503)") || m.contains("(429)") || m.contains("(500)") || m.contains("(502)") || m.contains("overload") ||
+            m.contains("unavailable") || m.contains("high demand") || m.contains("timeout") || m.contains("timed out") || m.contains("resource_exhausted")
+    }
+
+    /** Запасные модели того же провайдера, если основная перегружена. */
+    fun backups(cur: String): List<String> {
+        val b = Prefs.aiBase
+        val list = when {
+            b.contains("googleapis") -> listOf("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash")
+            b.contains("anthropic") -> listOf("claude-haiku-5-5", "claude-sonnet-5-5")
+            b.contains("dashscope") -> listOf("qwen-plus", "qwen-turbo")
+            b.contains("openrouter") -> listOf("openrouter/auto")
+            else -> emptyList()
+        }
+        val fb = Prefs.aiFallback
+        return (listOf(fb) + list).filter { it.isNotBlank() && it.removePrefix("models/") != cur.removePrefix("models/") }.distinct().take(3)
+    }
+
     private fun err(txt: String, code: Int): String {
         try {
+            val t = txt.trim()
+            if (t.startsWith("[")) {
+                val e0 = org.json.JSONArray(t).optJSONObject(0)?.optJSONObject("error")
+                if (e0 != null) return "ИИ ($code): " + e0.optString("message", t.take(200))
+            }
             val e = JSONObject(txt).opt("error")
             if (e is JSONObject) return "ИИ ($code): " + e.optString("message", txt.take(200))
             if (e is String) return "ИИ ($code): $e"
@@ -330,7 +356,12 @@ object Ai {
         val m = JSONArray()
         m.put(JSONObject().put("role", "system").put("content", system))
         m.put(JSONObject().put("role", "user").put("content", user))
-        return text(call(m, null, modelOrPick()))
+        val main = modelOrPick()
+        var last: Exception? = null
+        for (x in listOf(main) + backups(main)) {
+            try { return text(call(m, null, x)) } catch (e: Exception) { last = e; if (!transient(e)) throw e }
+        }
+        throw last ?: RuntimeException("Сервер ИИ перегружен.")
     }
 
     private fun common(): String {

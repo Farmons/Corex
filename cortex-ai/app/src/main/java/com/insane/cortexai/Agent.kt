@@ -121,13 +121,19 @@ object Agent {
 
     private fun callModel(msgs: JSONArray, useTools: Boolean): JSONObject {
         val t = if (useTools) tools else null
-        try {
-            return Ai.call(msgs, t, Ai.modelOrPick())
-        } catch (e: Exception) {
-            val fb = Prefs.aiFallback
-            if (fb.isBlank() || Assistant.cancelFlag) throw e
-            return Ai.call(msgs, t, fb)
+        val main = Ai.modelOrPick()
+        var last: Exception? = null
+        for ((i, m) in (listOf(main, main) + Ai.backups(main)).withIndex()) {
+            if (Assistant.cancelFlag) break
+            try {
+                return Ai.call(msgs, t, m)
+            } catch (e: Exception) {
+                last = e
+                if (!Ai.transient(e) && !(i == 0 && Prefs.aiFallback.isNotBlank())) throw e
+                if (i == 0) Thread.sleep(700)
+            }
         }
+        throw last ?: RuntimeException("Сервер ИИ перегружен, попробуйте чуть позже.")
     }
 
     fun baseMessages(prompt: String, tools: Boolean): JSONArray {
@@ -153,13 +159,20 @@ object Agent {
     /** Потоковый ответ (основная модель, затем резервная — если основная упала до первого слова). */
     fun streamAnswer(msgs: JSONArray, onDelta: (String) -> Unit): String {
         var got = false
-        try {
-            return Ai.stream(msgs, Ai.modelOrPick()) { d -> got = true; onDelta(d) }
-        } catch (e: Exception) {
-            val fb = Prefs.aiFallback
-            if (got || fb.isBlank() || Assistant.cancelFlag) throw e
-            return Ai.stream(msgs, fb, onDelta)
+        val main = Ai.modelOrPick()
+        var last: Exception? = null
+        // Основная модель (с одним повтором при перегрузке), потом запасные
+        for ((i, m) in (listOf(main, main) + Ai.backups(main)).withIndex()) {
+            if (Assistant.cancelFlag) break
+            try {
+                return Ai.stream(msgs, m) { d -> got = true; onDelta(d) }
+            } catch (e: Exception) {
+                last = e
+                if (got || !Ai.transient(e)) throw e
+                if (i == 0) Thread.sleep(700) else Island.show("Сервер занят — пробую $m…", -1, true)
+            }
         }
+        throw last ?: RuntimeException("Сервер ИИ перегружен, попробуйте чуть позже.")
     }
 
     fun run(prompt: String, step: (String) -> Unit): String {
